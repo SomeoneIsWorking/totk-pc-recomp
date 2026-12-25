@@ -116,11 +116,12 @@ LLVM_SKIP_DIRS = {'aarch64-w64-mingw32', 'armv7-w64-mingw32', 'i686-w64-mingw32'
 LLVM_SKIP_SUFFIXES = {'.idl', '.tlb'}
 
 # tools/ files the installer steps run (and what they import), copied from the repo.
-TOOLS_FILES = ['build_game.py', 'build_shaders.py', 'button_icons.py', 'check_content.py', 'check_isa.py', 'extract.py',
-               'hostmem.py', 'make_romfs_patches.py', 'ncz.py', 'pack_shader_cache.py', 'package_image.py',
-               'prepare_shaders.py', 'romfs_index.py', 'shader_census.py', 'shader_list.py', 'ultrawide_layout.py', 'cheats.py',
+TOOLS_FILES = ['bitmap_font.py', 'build_game.py', 'build_shaders.py', 'button_icons.py', 'check_content.py', 'check_isa.py', 'extract.py',
+               'hostmem.py', 'make_romfs_patches.py', 'ncz.py', 'pack_shader_cache.py', 'package_image.py', 'prepare_shaders.py',
+               'romfs_index.py', 'shader_census.py', 'shader_list.py', 'svg_raster.py', 'ultrawide_layout.py', 'cheats.py',
                'exefs_patches.py', 'exefs_plugins.py']
-TOOLS_DIRS = ['vendor/macnativegames', 'data']   # data/: expected hashes
+TOOLS_DIRS = ['vendor/macnativegames', 'data',   # data/: expected hashes
+              'port-assets/sets/gamepad-flat', 'port-assets/sets/gamepad-xbox360']   # the Xbox prompts' pictures
 RUNTIME_SUFFIXES = {'.h', '.inc', '.ico'}   # .ico: the installer window icon
 
 PROBES = ['--probe-kernel', '--probe-vkexec', '--probe-nvn-tex', '--probe-shader']
@@ -371,6 +372,7 @@ def collect_licenses(out):
         (ROOT / 'runtime' / 'third_party' / 'FidelityFX' / 'LICENSE.txt', 'FidelityFX-SDK-LICENSE.txt'),
         (MAIN_ROOT / 'toolchain' / 'hactool' / 'LICENSE', 'hactool-LICENSE.txt'),
         (MAIN_ROOT / 'refs' / 'MacNativeGames' / 'LICENSE', 'MacNativeGames-LICENSE.txt'),
+        (ROOT / 'tools' / 'port-assets' / 'LICENSE', 'port-assets-LICENSE.txt'),
     ]
     for src, name in pairs:
         shutil.copy2(src, lic / name)

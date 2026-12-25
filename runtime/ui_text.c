@@ -325,13 +325,14 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_PROMPTS_DESC] = "Which controller's buttons the game's prompts show. Nintendo: the game's own. Xbox: LB, "
                              "RB, LT, RT, Menu, View and a d-pad cross, and A, B, X and Y as labelled on the button "
                              "the layout above presses (with Nintendo (A right) the right button is labelled B, so the "
-                             "prompts for A show B). PlayStation: the shapes on a PlayStation pad (○ × △ □, L1, R1, "
-                             "L2, R2, Options and Share), on the button the layout above presses. PC: the keys and "
+                             "prompts for A show B). Xbox 360: the same in that pad's colours. PlayStation: the shapes "
+                             "on a PlayStation pad (○ × △ □, L1, R1, L2, R2, Options and Share), on the button the "
+                             "layout above presses. PC: the keys and "
                              "mouse buttons of the keyboard's default layout (E, Shift, Space, left click...) and the "
                              "mouse for the camera. The game reads its prompts at start, so they change after a "
                              "restart. They are part of the game's files, so a button you remap in Controls keeps its "
                              "old prompt on screen.",
-    [UI_MENU_PROMPTS_NINTENDO] = "Nintendo", [UI_MENU_PROMPTS_XBOX] = "Xbox",
+    [UI_MENU_PROMPTS_NINTENDO] = "Nintendo", [UI_MENU_PROMPTS_XBOX] = "Xbox", [UI_MENU_PROMPTS_XBOX360] = "Xbox 360",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation", [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_MISSING] = "prompt files missing: run the setup again",
     [UI_MENU_PROMPTS_FAILED] = "prompt files damaged: run the setup again",
@@ -1012,7 +1013,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                              "для камеры. Игра читает подсказки при запуске, так что они меняются после перезапуска. "
                              "Подсказки записаны в файлах игры, поэтому у кнопки, переназначенной на вкладке "
                              "управления, на экране остаётся прежняя подсказка.",
-    [UI_MENU_PROMPTS_NINTENDO] = "Nintendo", [UI_MENU_PROMPTS_XBOX] = "Xbox",
+    [UI_MENU_PROMPTS_NINTENDO] = "Nintendo", [UI_MENU_PROMPTS_XBOX] = "Xbox", [UI_MENU_PROMPTS_XBOX360] = "Xbox 360",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation", [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_MISSING] = "нет файлов подсказок: запустите установку снова",
     [UI_MENU_PROMPTS_FAILED] = "файлы подсказок повреждены: запустите установку снова",
@@ -1877,7 +1878,7 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
                              "então eles mudam depois de reiniciar. Eles fazem parte dos arquivos do jogo, então um "
                              "botão remapeado em Controles continua com o ícone antigo na tela.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
-    [UI_MENU_PROMPTS_XBOX] = "Xbox",
+    [UI_MENU_PROMPTS_XBOX] = "Xbox", [UI_MENU_PROMPTS_XBOX360] = "Xbox 360",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_MOUSE_MODE] = "Câmera com o mouse",
@@ -2698,7 +2699,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
                              "显示在上方布局所按下的按键上。PC：键盘默认布局的按键和鼠标按键（E、Shift、空格、左键……），镜头用鼠标。"
                              "游戏在启动时读取按键提示，因此重启后才会改变。提示属于游戏文件，在“操作”中重新映射的按键在屏幕上仍显示原来的提示。",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
-    [UI_MENU_PROMPTS_XBOX] = "Xbox",
+    [UI_MENU_PROMPTS_XBOX] = "Xbox", [UI_MENU_PROMPTS_XBOX360] = "Xbox 360",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_MOUSE_MODE] = "鼠标视角",
@@ -3266,7 +3267,7 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                              "daher ändern sie sich nach einem Neustart. Sie sind Teil der Spieldateien, daher behält "
                              "eine Taste, die du unter Steuerung umbelegst, ihr altes Symbol auf dem Bildschirm.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
-    [UI_MENU_PROMPTS_XBOX] = "Xbox",
+    [UI_MENU_PROMPTS_XBOX] = "Xbox", [UI_MENU_PROMPTS_XBOX360] = "Xbox 360",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_MISSING] = "Symboldateien fehlen: Setup erneut ausführen",
@@ -4207,7 +4208,7 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                              "elles changent donc après un redémarrage. Elles font partie des fichiers du jeu, donc "
                              "un bouton réattribué dans Commandes garde son ancienne indication à l'écran.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
-    [UI_MENU_PROMPTS_XBOX] = "Xbox",
+    [UI_MENU_PROMPTS_XBOX] = "Xbox", [UI_MENU_PROMPTS_XBOX360] = "Xbox 360",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_MISSING] = "fichiers d'icônes manquants : relancez l'installation",
@@ -5159,7 +5160,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                              "reiniciar. Forman parte de los archivos del juego, así que un botón que reasignes en "
                              "Controles mantiene su aviso anterior en pantalla.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
-    [UI_MENU_PROMPTS_XBOX] = "Xbox",
+    [UI_MENU_PROMPTS_XBOX] = "Xbox", [UI_MENU_PROMPTS_XBOX360] = "Xbox 360",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_MISSING] = "faltan archivos de iconos: vuelve a ejecutar el instalador",
@@ -6101,7 +6102,7 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                              "quindi cambiano dopo il riavvio. Fanno parte dei file del gioco, quindi un pulsante che "
                              "riassegni in Comandi mantiene sullo schermo il suo vecchio suggerimento.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
-    [UI_MENU_PROMPTS_XBOX] = "Xbox",
+    [UI_MENU_PROMPTS_XBOX] = "Xbox", [UI_MENU_PROMPTS_XBOX360] = "Xbox 360",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_MISSING] = "file delle icone mancanti: esegui di nuovo l'installazione",
@@ -7040,7 +7041,7 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
                              "herstart. Ze horen bij de spelbestanden, dus een knop die je bij Besturing omzet, houdt "
                              "zijn oude aanwijzing op het scherm.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
-    [UI_MENU_PROMPTS_XBOX] = "Xbox",
+    [UI_MENU_PROMPTS_XBOX] = "Xbox", [UI_MENU_PROMPTS_XBOX360] = "Xbox 360",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_MISSING] = "symboolbestanden ontbreken: voer de installatie opnieuw uit",
@@ -7900,7 +7901,7 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
                              "と、カメラ用のマウス。ゲームは起動時にボタン表示を読み込むため、変更は再起動後に反映されます。ボタン表示はゲームのファイ"
                              "ルの一部なので、「操作」で割り当てを変えたボタンは、画面上では元の表示のままです。",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
-    [UI_MENU_PROMPTS_XBOX] = "Xbox",
+    [UI_MENU_PROMPTS_XBOX] = "Xbox", [UI_MENU_PROMPTS_XBOX360] = "Xbox 360",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_MISSING] = "ボタン表示のファイルがありません: セットアップを再実行してください",
@@ -8683,7 +8684,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
                              "클릭...)과 카메라용 마우스. 게임은 시작할 때 버튼 표시를 읽으므로 재시작 후 바뀝니다. 버튼 표시는 게임 파일의 일부라서 '조작' 탭에서 다시 지정한 "
                              "버튼에는 화면에 예전 표시가 남습니다.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo",
-    [UI_MENU_PROMPTS_XBOX] = "Xbox",
+    [UI_MENU_PROMPTS_XBOX] = "Xbox", [UI_MENU_PROMPTS_XBOX360] = "Xbox 360",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation",
     [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_MISSING] = "버튼 표시 파일이 없습니다: 설치를 다시 실행하세요",
@@ -9451,7 +9452,7 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
                              "trái...) và chuột cho camera. Game đọc biểu tượng khi khởi động, nên chúng đổi sau khi khởi "
                              "động lại. Chúng nằm trong tệp của game, nên nút bạn gán lại trong Điều khiển vẫn giữ biểu "
                              "tượng cũ trên màn hình.",
-    [UI_MENU_PROMPTS_NINTENDO] = "Nintendo", [UI_MENU_PROMPTS_XBOX] = "Xbox",
+    [UI_MENU_PROMPTS_NINTENDO] = "Nintendo", [UI_MENU_PROMPTS_XBOX] = "Xbox", [UI_MENU_PROMPTS_XBOX360] = "Xbox 360",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation", [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_MISSING] = "thiếu tệp biểu tượng: hãy chạy lại trình cài đặt",
     [UI_MENU_PROMPTS_FAILED] = "tệp biểu tượng bị hỏng: hãy chạy lại trình cài đặt",

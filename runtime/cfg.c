@@ -91,6 +91,7 @@ static const char *const known[] = {
     "BIND_Y",
     "BIND_ZL",
     "BIND_ZR",
+    "BITMAP_FONT_GUARD",
     "BLOCK_VIEWS_3D",
     "CLIMB_FIX",
     "CLOTH_REALTIME",
@@ -619,6 +620,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"VK_DYN_A2C", "performance"},
     {"VK_SUBGROUP_PIN", "performance"},
     {"OPTREF_GUARD", "performance"},
+    {"BITMAP_FONT_GUARD", "performance"},
     {"ABILITY_GUARD", "performance"},
     {"REPORT_GUARD", "performance"},
     {"AUTOBUILD_GUARD", "performance"},
@@ -825,6 +827,7 @@ static const CfgMeta metas[] = {
     {"ZSTD_CHECK", "0", "0|1", RESTART},
     // crash guards: code patch sets (recomp/patches-v*.txt) over game reads that crash on stale data
     {"OPTREF_GUARD", "1", "0|1", RESTART},
+    {"BITMAP_FONT_GUARD", "1", "0|1", RESTART},
     {"ABILITY_GUARD", "1", "0|1", RESTART},
     {"REPORT_GUARD", "1", "0|1", RESTART},
     {"AUTOBUILD_GUARD", "1", "0|1", RESTART},

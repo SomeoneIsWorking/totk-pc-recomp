@@ -103,9 +103,10 @@ ap.add_argument('--aspect', help='<w>x<h> of a game resolution of another shape 
 ap.add_argument('--hud', choices=('full', '21:9', '16:9'), default='full',
                 help='with --aspect on a wider screen: the HUD stays within the middle 21:9 or 16:9 (default full: the '
                      'screen\'s corners); the default --out gets a -hud21x9 or -hud16x9 suffix')
-ap.add_argument('--prompts', choices=('xbox', 'xbox-label', 'playstation', 'playstation-xbox', 'pc'),
+ap.add_argument('--prompts', choices=('xbox', 'xbox-label', 'xbox360', 'xbox360-label', 'playstation', 'playstation-xbox', 'pc'),
                 help='Xbox or PlayStation button icons in the prompts: xbox for pad_layout = nintendo (A shown as B, '
                      'X as Y), xbox-label for pad_layout = xbox or auto (the face buttons keep their letters), '
+                     'xbox360 and xbox360-label the same in an Xbox 360 pad\'s colours, '
                      'playstation for the PlayStation shapes on the Nintendo layout and playstation-xbox for xbox and '
                      'auto, pc for the keyboard and mouse')
 ap.add_argument('--binds', type=Path, help='--prompts pc: a totk.ini whose bind_ lines the key icons follow')
@@ -120,6 +121,8 @@ ap.add_argument('--archive', type=Path,
                      'it. The manifest\'s original SHA-256 is the mod file\'s')
 args = ap.parse_args()
 args.romfs = args.romfs or root / 'build/extracted' / args.version / 'romfs'
+if args.prompts and args.prompts.startswith('xbox') and args.version == 'v121':
+    ap.error(f'--prompts {args.prompts} needs game 1.1.0 or 1.4.3: 1.2.1 has no bitmap_font patch, without which loading a save never ends')
 if args.archive and args.prompts: ap.error('--archive takes no --prompts: the prompts replace the archive as a whole')
 if args.archive and not args.archive.is_file(): ap.error(f'--archive {args.archive}: no such file')
 width = height = None
@@ -240,29 +243,6 @@ def flvi_keys(data, base):
                         out.append((name, ko, keys))
         pos += size
     return out
-
-
-def bntx_swap(data, base, pairs):
-    """Swap the image data of each (name, name) pair of textures in the BNTX at data[base:] (names without the ^
-    suffix). Both of a pair must have the same header from flags to layout (format, size, tiling, mips) and image
-    size, so the bytes of one are a valid image of the other."""
-    assert data[base:base + 4] == b'BNTX' and data[base + 0x20:base + 0x24] == b'NX  '
-    count, table = struct.unpack_from('<IQ', data, base + 0x24)
-    found = {}
-    for k in range(count):
-        info = base + struct.unpack_from('<Q', data, base + table + 8 * k)[0]
-        assert data[info:info + 4] == b'BRTI'
-        name = base + struct.unpack_from('<Q', data, info + 0x60)[0]
-        name = data[name + 2:name + 2 + struct.unpack_from('<H', data, name)[0]].decode().split('^')[0]
-        mips = base + struct.unpack_from('<Q', data, info + 0x70)[0]
-        shape = bytes(data[info + 0x10:info + 0x3c]) + bytes(data[info + 0x50:info + 0x54])
-        start, size = base + struct.unpack_from('<Q', data, mips)[0], struct.unpack_from('<I', data, info + 0x50)[0]
-        found[name] = (shape, start, size)
-    for a, b in pairs:
-        assert a in found and b in found, f'{a} or {b} missing from the texture list'
-        (shape_a, at_a, size), (shape_b, at_b, _) = found[a], found[b]
-        assert shape_a == shape_b, f'{a} and {b} differ in format, size or tiling'
-        data[at_a:at_a + size], data[at_b:at_b + size] = data[at_b:at_b + size], data[at_a:at_a + size]
 
 
 def bflyt_letters(data, base, end, swap):
@@ -405,17 +385,37 @@ def msbt_letters(data, swap):
 
 
 def sarc_replace(data, new):
-    """The SARC data with the members named in new (name -> bytes) replaced. The header, SFAT and SFNT stay; the
-    members are laid out again in their old order, each at an offset with at least the alignment its old one had."""
-    start = struct.unpack_from('<I', data, 12)[0]
-    out = bytearray(data[:start])
-    for name, node, lo, hi in sorted(sarc_nodes(data), key=lambda n: n[2]):
-        align = min(lo & -lo, 0x2000) if lo else 0x2000
+    """The SARC data with the members named in new (name -> bytes) replaced, or added when it has none of that name. The
+    members keep their old order, each at an offset with at least the alignment its old one had, the added ones last."""
+    table = struct.unpack_from('<H', data, 4)[0]
+    multiplier = struct.unpack_from('<I', data, table + 8)[0]
+    members = [(name, data[lo:hi], min(lo & -lo, 0x2000)) for name, _, lo, hi in sorted(sarc_nodes(data), key=lambda n: n[2])]
+    members += [(name, b'', 0x2000) for name in new if name not in {m[0] for m in members}]
+
+    def name_hash(name):
+        h = 0
+        for c in name.encode():
+            h = (h * multiplier + c) & 0xffffffff
+        return h
+    names, name_at = b'', {}
+    for name in sorted((m[0] for m in members), key=name_hash):
+        name_at[name] = len(names) // 4
+        names += name.encode() + b'\0'
+        names += bytes(-len(names) % 4)
+    nodes = table + 12
+    head = bytearray(data[:nodes]) + bytes(16 * len(members)) + data[nodes + 16 * struct.unpack_from('<H', data, table + 6)[0]:][:8] + names
+    struct.pack_into('<H', head, table + 6, len(members))
+    first = max(align for _, _, align in members)
+    start = (len(head) + first - 1) // first * first
+    out = bytearray(head) + bytes(start - len(head))
+    slot = {name: i for i, name in enumerate(name_at)}
+    for name, body, align in members:
         out += bytes(-len(out) % align)
-        body = new.get(name, data[lo:hi])
-        struct.pack_into('<II', out, node + 8, len(out) - start, len(out) - start + len(body))
+        body = new.get(name, body)
+        struct.pack_into('<4I', out, nodes + 16 * slot[name], name_hash(name), 0x01000000 | name_at[name], len(out) - start,
+                         len(out) - start + len(body))
         out += body
-    struct.pack_into('<I', out, 8, len(out))
+    struct.pack_into('<II', out, 8, len(out), start)
     return bytes(out)
 
 
@@ -425,8 +425,6 @@ MEMBERS = {
     'anim/ShortCutBG_00_In.bflan': ('C_CaptureBG_00', 'C_CaptureClearBG_00', 'P_CaptureClearBG_00'),
     'anim/AutoBuilder_00_In.bflan': ('C_CaptureBG_00',),
 }
-KEY_TEXTURES = (('Nt_KeyTexA_00', 'Nt_KeyTexB_00'), ('Nt_KeyTexX_00', 'Nt_KeyTexY_00'))
-KEY_GLYPHS = ((0xE040, 0xE041), (0xE042, 0xE043))   # A B, X Y in scft/External.bfotf
 KEY_LETTERS = {'A': 'B', 'B': 'A', 'X': 'Y', 'Y': 'X'}   # the face-button diamond around the action prompt
 FONTS = sorted(p for p in files if re.fullmatch(r'Font/Font(_\w+)?\.Nin_NX_NVN\.bfarc\.zs', p))
 # The message archive of each language: the newest version in the RomFS (Mals/USen.Product.121.sarc.zs on 1.2.1).
@@ -441,7 +439,8 @@ LAYOUT_MSG = 'LayoutMsg/DoCommand_00.msbt'
 # MacNativeGames make_button_icons.py does), likewise the newest version in the RomFS.
 RESTBL = max((p for p in files if p.startswith('System/Resource/ResourceSizeTable.') and p.endswith('.rsizetable.zs')),
              key=lambda p: int((re.search(r'\.(\d+)\.', p) or [0, 0])[1]), default=None)
-by_position = args.prompts == 'xbox'   # the face buttons' prompts swapped to the labels (pad_layout = nintendo)
+xbox = (args.prompts or '').removesuffix('-label') if (args.prompts or '').startswith('xbox') else None
+by_position = args.prompts in ('xbox', 'xbox360')   # the face buttons' prompts swapped to the labels (pad_layout = nintendo)
 pc = args.prompts == 'pc'
 ps = args.prompts in ('playstation', 'playstation-xbox')
 ps_layout = 'nintendo' if args.prompts == 'playstation' else 'xbox'
@@ -540,14 +539,11 @@ if args.prompts:
         font_drawn = drawn
         pane_letters = icons.PS_FACE[ps_layout]
     else:
-        drawn = font_drawn = icons.xbox_icons(glyphs)
         pane_letters = KEY_LETTERS
     bntx = members['timg/__Combined.bntx'][0]
     letters = {}
-    if by_position:
-        bntx_swap(blarc, bntx, KEY_TEXTURES)
     diamond = []
-    if args.prompts in ('xbox-label', 'playstation-xbox'):
+    if args.prompts in ('xbox-label', 'xbox360-label', 'playstation-xbox'):
         diamond = bflyt_xbox_diamond(blarc, *members['blyt/DoCommand_00.bflyt'])
     if letter_panes:
         for member, (lo, hi) in members.items():
@@ -556,16 +552,30 @@ if args.prompts:
                 if changed:
                     letters[member] = changed
         assert 'blyt/DoCommand_00.bflyt' in letters, 'no letter panes in blyt/DoCommand_00.bflyt'
-    hud = icons.bntx_redraw(blarc, bntx, icons.PC_HUD_TEXTURES if pc else icons.PS_HUD_TEXTURES if ps else icons.HUD_TEXTURES,
-                            drawn)
-    outputs[ARCHIVE] = bytes(blarc)
+    if xbox:
+        shown = icons.xbox_pictures(by_position)
+        pictures = {name: icons.picture(xbox, shown[code], icons.HUD_SIZE) for name, code in icons.XBOX_HUD_TEXTURES.items()}
+        hud = sorted(pictures)
+        outputs[ARCHIVE] = sarc_replace(bytes(blarc), {'timg/__Combined.bntx': icons.bitmap_font.paint_bntx(
+            blarc, *members['timg/__Combined.bntx'], pictures)})
+    else:
+        hud = icons.bntx_redraw(blarc, bntx, icons.PC_HUD_TEXTURES if pc else icons.PS_HUD_TEXTURES, drawn)
+        outputs[ARCHIVE] = bytes(blarc)
     fonts = {}   # each distinct font is drawn once (1.4.3's four archives hold the same one)
     for path, bfarc in archives.items():
-        lo, hi = sarc_members(bfarc)[icons.FONT]
+        inside = sarc_members(bfarc)
+        lo, hi = inside[icons.FONT]
         otf, key = icons.bfotf_decode(bfarc[lo:hi])
-        if otf not in fonts:
-            fonts[otf] = icons.redraw_font(otf, font_drawn, KEY_GLYPHS if by_position else ())
-        outputs[path] = sarc_replace(bfarc, {icons.FONT: icons.bfotf_encode(fonts[otf], key, bfarc[lo:hi])})
+        if otf not in fonts and xbox:
+            offset = icons.bitmap_font.line_offset(bfarc[slice(*inside[icons.COMPOSITE])], 'External.bfotf')
+            fonts[otf] = icons.xbox_font(otf, xbox, by_position, offset)
+        elif otf not in fonts:
+            fonts[otf] = icons.redraw_font(otf, font_drawn)
+        if xbox:
+            outputs[path] = sarc_replace(bfarc, {icons.COMPOSITE: icons.bitmap_font.composite('External.bffnt'),
+                                                 'font/External.bffnt': fonts[otf]})
+        else:
+            outputs[path] = sarc_replace(bfarc, {icons.FONT: icons.bfotf_encode(fonts[otf], key, bfarc[lo:hi])})
     messages = {}
     for path in MALS if letter_panes else []:
         mals = bytearray(unpack(path))
@@ -580,8 +590,8 @@ if args.prompts:
     grown = {path: len(data) - sizes[path] for path, data in outputs.items() if len(data) > sizes[path]}
     if grown:
         outputs[RESTBL] = icons.grow_restbl(unpack(RESTBL), grown)
-    prompts = dict(style=args.prompts, textures=KEY_TEXTURES if by_position else [], letters=letters,
-                   diamond=len(diamond), messages=messages, hud=hud, icons=len(drawn), fonts=FONTS, grown=grown)
+    prompts = dict(style=args.prompts, letters=letters,
+                   diamond=len(diamond), messages=messages, hud=hud, icons=len(shown if xbox else drawn), fonts=FONTS, grown=grown)
 
 def reusable(path, contents, dictionary):
     """The --reuse folder's copy of path when it holds these contents under the same dictionary, else None. The level 19

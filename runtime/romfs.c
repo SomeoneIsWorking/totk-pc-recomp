@@ -1077,7 +1077,7 @@ static void camera_overlay(void) {
 // did not load (ROMFS_PROMPTS_*). The menu compares them with the settings in effect (ui/menu.cpp prompts_note).
 // Each folder keeps its name, but at a game resolution of another shape than 16:9 its files come from dir,
 // <name>-<w>x<h> (overlay_init), and ready is that one's.
-#define PROMPTS_FOLDERS 5   // the two Xbox folders, the two PlayStation ones, the PC one (overlay_init)
+#define PROMPTS_FOLDERS 7   // two each of Xbox, Xbox 360 and PlayStation, the PC one (overlay_init)
 static struct { const char *name; int ready; char dir[64]; } prompts_folders[PROMPTS_FOLDERS];
 static const char *prompts_wanted, *prompts_loaded;
 static int prompts_off;
@@ -1207,12 +1207,12 @@ static void overlay_init(void) {
                    "or tools/make_romfs_patches.py --aspect %ux%u)", name, shape[0], shape[1]);
         }
     }
-    // one of each Xbox and PlayStation folder, then the PC one
+    // each pad's two folders, then the PC one
+    static const int pads[] = {PROMPTS_XBOX, PROMPTS_XBOX360, PROMPTS_PLAYSTATION};
     static const char *const layouts[2] = {"nintendo", "xbox"};
     for (int i = 0; i < PROMPTS_FOLDERS; i++) {
-        const char *name = i < 2 ? input_prompts_folder(PROMPTS_XBOX, layouts[i])
-                          : i < 4 ? input_prompts_folder(PROMPTS_PLAYSTATION, layouts[i - 2])
-                                  : input_prompts_folder(PROMPTS_PC, 0);
+        const char *name = i < PROMPTS_FOLDERS - 1 ? input_prompts_folder(pads[i / 2], layouts[i % 2])
+                                                   : input_prompts_folder(PROMPTS_PC, 0);
         char *dir = prompts_folders[i].dir;
         prompts_folders[i].name = name;
         if (wide) {
@@ -1228,6 +1228,7 @@ static void overlay_init(void) {
     int pick = input_prompts_pick(cfg_get("TOTK_PROMPTS"), layout);
     const char *style = pick == PROMPTS_PC            ? "keyboard and mouse"
                         : pick == PROMPTS_PLAYSTATION ? "PlayStation"
+                        : pick == PROMPTS_XBOX360     ? "Xbox 360"
                                                       : "Xbox";
     prompts_wanted = input_prompts_folder(pick, layout);
     const char *wanted_dir = prompts_wanted;   // the folder its files come from

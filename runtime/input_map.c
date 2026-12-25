@@ -331,6 +331,7 @@ int input_pad_background_pick(const char *setting, int under_steam) {
 int input_prompts_pick(const char *prompts, const char *pad_layout) {
     if (prompts && *prompts)
         return !strcasecmp(prompts, "xbox") ? PROMPTS_XBOX
+             : !strcasecmp(prompts, "xbox360") ? PROMPTS_XBOX360
              : !strcasecmp(prompts, "playstation") || !strcasecmp(prompts, "ps") ? PROMPTS_PLAYSTATION
              : !strcasecmp(prompts, "pc") ? PROMPTS_PC : PROMPTS_NINTENDO;
     return pad_layout && !strcasecmp(pad_layout, "xbox_prompts") ? PROMPTS_XBOX : PROMPTS_NINTENDO;
@@ -341,10 +342,12 @@ const char *input_prompts_folder(int prompts, const char *pad_layout) {
     if (prompts == PROMPTS_PLAYSTATION)
         return input_pad_layout_pick(pad_layout, 0) == PAD_LAYOUT_NINTENDO ? "romfs-patches-playstation"
                                                                           : "romfs-patches-playstation-xbox";
-    if (prompts != PROMPTS_XBOX) return NULL;
+    if (prompts != PROMPTS_XBOX && prompts != PROMPTS_XBOX360) return NULL;
     // The folders are read at start, before a pad is open: auto counts as Xbox, as for a pad without Nintendo labels.
     // A Nintendo-labelled pad under auto plays by label too (its A is on the button labelled A), so it matches as well.
-    return input_pad_layout_pick(pad_layout, 0) == PAD_LAYOUT_NINTENDO ? "romfs-patches-xbox" : "romfs-patches-xbox-label";
+    int by_position = input_pad_layout_pick(pad_layout, 0) == PAD_LAYOUT_NINTENDO;
+    if (prompts == PROMPTS_XBOX360) return by_position ? "romfs-patches-xbox360" : "romfs-patches-xbox360-label";
+    return by_position ? "romfs-patches-xbox" : "romfs-patches-xbox-label";
 }
 
 uint64_t input_map_pad_buttons(const uint8_t down[PAD_COUNT], int layout) {

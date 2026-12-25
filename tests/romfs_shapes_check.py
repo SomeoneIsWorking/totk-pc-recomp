@@ -195,7 +195,7 @@ def main():
                                  (folder / 'sixteen', ())):   # an older setup's install without the prompts' folders
             for name in ('build-cache', 'romfs', 'tools', *prompts):
                 (install / name).mkdir(parents=True, exist_ok=True)
-            for name in ('romfs/romfs.bin', 'tools/make_romfs_patches.py', 'fake-python', 'totk.ini',
+            for name in ('romfs/index.json', 'tools/make_romfs_patches.py', 'fake-python', 'totk.ini',
                          *(f'{p}/manifest.tsv' for p in prompts)):
                 (install / name).write_text('# synthetic\n')
             (install / 'build-cache/rebuild.txt').write_text(

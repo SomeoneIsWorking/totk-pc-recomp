@@ -416,6 +416,7 @@ def collect_licenses(out, sysroot):
         (ROOT / 'runtime' / 'third_party' / 'FidelityFX' / 'LICENSE.txt', 'FidelityFX-SDK-LICENSE.txt'),
         (WORK / 'hactool-linux' / 'LICENSE', 'hactool-LICENSE.txt'),
         (MAIN_ROOT / 'refs' / 'MacNativeGames' / 'LICENSE', 'MacNativeGames-LICENSE.txt'),
+        (ROOT / 'tools' / 'port-assets' / 'LICENSE', 'port-assets-LICENSE.txt'),
     ]
     for src, name in pairs:
         shutil.copy2(src, lic / name)

@@ -2,34 +2,38 @@
 # MacNativeGames contributors).
 """Xbox, PlayStation and keyboard-and-mouse button icons for the game's prompts, drawn on the player's machine for
 tools/make_romfs_patches.py --prompts.
-The outlines are our own shapes with letters cut out of them in the game's own text fonts: nothing of the game is in
-the repository.
+The outlines are original shapes with letters cut out of them in the game's own text fonts, and the Xbox pictures come from
+tools/port-assets: nothing of the game is in the repository.
 
 Every prompt except the button guide in play is text in the button font, scft/External.bfotf of each
 Font/Font*.Nin_NX_NVN.bfarc.zs: private-use code points from U+E040 (A, B, X, Y, then L, R, ZL, ZR, the d-pad, Plus and
 Minus, the sticks). A .bfotf is an OpenType (CFF) font after an 8-byte header; from offset 4 on, every byte is XORed
-with a 4-byte key, which the size in the header's second word gives away (bfotf_decode). redraw_font draws the shoulder
-buttons, the triggers, Plus, Minus and the d-pad as an Xbox controller names them (LB RB, LT RT, Menu and View, a
-cross), the face buttons as the PlayStation shapes (○ × △ □) with L1 R1 L2 R2, Options and Share, or every button as
-the key or mouse button the keyboard presses it with (pc_icons), can swap the glyphs of the face buttons (A with B, X
-with Y), and has fontTools write the font again. The archive then grows by a kilobyte or two, more than the game's
-resource size table allows it: grow_restbl raises those entries (without it the game stops at start, MacNativeGames
-found).
+with a 4-byte key, which the size in the header's second word gives away (bfotf_decode). xbox_font puts a bitmap font
+with an Xbox pad's pictures in its place, which COMPOSITE names. redraw_font draws the face buttons as the PlayStation
+shapes (○ × △ □) with L1 R1 L2 R2, Options and Share, or every button as the key or mouse button the keyboard presses
+it with (pc_icons), and has fontTools write the font again. The archive then grows by a kilobyte or two, more than the
+game's resource size table allows it: grow_restbl raises those entries (without it the game stops at start,
+MacNativeGames found).
 
 The button guide in play (bottom right) draws its buttons, L and ZL among them, from images of the common layout
 archive instead (timg/__Combined.bntx, Nt_KeyTexL_00 and Nt_KeyTexZL_00): bntx_redraw paints the same icons into them,
-the size unchanged. The Xbox prompts redraw L and ZL, the PlayStation prompts the face buttons and L and ZL, the
-keyboard and mouse ones every image (PC_HUD_TEXTURES: A, B, X, Y, L, ZL and the stick's two) with the keys of
-pc_binds. The font's glyphs use pc_binds(text=True): a text prompt shows Y as T, the button guide the left mouse button.
-Prompts drawn as fixed images (some tutorial animations) keep the Switch icons.
+the size unchanged. The Xbox prompts replace every image by one with colour (XBOX_HUD_TEXTURES,
+bitmap_font.paint_bntx), the PlayStation prompts the face buttons and L and ZL, the keyboard and mouse ones every image
+(PC_HUD_TEXTURES: A, B, X, Y, L, ZL and the stick's two) with the keys of pc_binds. The font's glyphs use
+pc_binds(text=True): a text prompt shows Y as T, the button guide the left mouse button. Prompts drawn as fixed images
+(some tutorial animations) keep the Switch icons.
 
 Needs fontTools (tools/requirements-installer.txt, tools/requirements-py314.txt).
 """
 import io
+import math
 import re
 import struct
+import sys
 import zlib
+from pathlib import Path
 
+import numpy as np
 from fontTools.pens.basePen import BasePen
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.recordingPen import RecordingPen
@@ -38,12 +42,15 @@ from fontTools.pens.t2CharStringPen import T2CharStringPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bitmap_font  # noqa: E402
+import svg_raster  # noqa: E402
+
 FONT = 'scft/External.bfotf'
+COMPOSITE = 'fcpx/External_00.bfcpx'   # what the game draws the button font from: here it names FONT
 # The letters on the keys come from the text fonts of the default archive; the regional archives lack them.
 TEXT_ARCHIVE = 'Font/Font.Nin_NX_NVN.bfarc.zs'
 TEXT_FONTS = ('scft/ninP_RodinNTLG-B_DH_003_subset.bfotf', 'scft/nintendo_NTLG-DB_DH_002.bfotf')
-# The button guide's images and the glyph each one shows.
-HUD_TEXTURES = {'Nt_KeyTexL_00': 0xE044, 'Nt_KeyTexZL_00': 0xE046}
 
 
 def xor(data, key):
@@ -158,14 +165,6 @@ def menu_key(advance=640):   # three bars, as on the Menu button
     return advance, draw
 
 
-def view_key(advance=640):   # two overlapping windows, as on the View button
-    def draw(pen):
-        circle(pen, advance / 2, CY, R); reverse = ReverseContourPen(pen); s = 150
-        rounded(reverse, advance / 2 - s - 15, CY + 15, advance / 2 - 15, CY + s + 15, 16)
-        rounded(reverse, advance / 2 + 15, CY - s - 15, advance / 2 + s + 15, CY - 15, 16)
-    return advance, draw
-
-
 def dpad_key(*lit, advance=640):   # a cross with an arrow cut into each direction the prompt means
     def draw(pen):
         cx, length, arm = advance / 2, R, R * 0.40
@@ -182,17 +181,81 @@ def dpad_key(*lit, advance=640):   # a cross with an arrow cut into each directi
     return advance, draw
 
 
-def xbox_icons(g):
-    """Code point -> (advance, draw(pen)) for the buttons an Xbox controller names differently from a Switch: L R = LB
-    RB, ZL ZR = LT RT, Plus and Minus = Menu and View, the d-pad as a cross. g: Glyphs for the letters. The face
-    buttons keep the game's own glyphs (redraw_font swaps them for the Nintendo layout)."""
-    return {
-        0xE044: bumper(g, 'LB'), 0xE045: bumper(g, 'RB'), 0xE046: trigger(g, 'LT'), 0xE047: trigger(g, 'RT'),
-        0xE04B: menu_key(), 0xE04C: view_key(),
-        0xE049: dpad_key('up', 'down', 'left', 'right'), 0xE060: dpad_key('up'), 0xE061: dpad_key('down'),
-        0xE062: dpad_key('left'), 0xE063: dpad_key('right'), 0xE064: dpad_key('up', 'down'),
-        0xE065: dpad_key('left', 'right'),
-    }
+# ---- Xbox prompts (--prompts xbox, xbox360 and their -label forms): the pictures of port-assets' gamepad sets
+# (tools/port-assets, a submodule), drawn into a bitmap font that takes the button font's place. A bitmap font has colour
+# of its own, and the game multiplies it with the text's, so the prompts fade with the text.
+ART = Path(__file__).resolve().parent / 'port-assets' / 'sets'
+XBOX_SETS = {'xbox': 'gamepad-flat', 'xbox360': 'gamepad-xbox360'}
+SET_EM = {'gamepad-flat': 720, 'gamepad-xbox360': 640}   # the height of a set's 72-unit box, in the font's units
+FONT_SIZE = 75   # External_00.bfcpx: the size the game draws the button font at
+BUTTON_MIDDLE = 302.5   # of every button above the base line, in the font's units
+FACE_BY_POSITION = {'a': 'b', 'b': 'a', 'x': 'y', 'y': 'x'}
+XBOX_GLYPHS = {
+    0xE044: 'lb', 0xE045: 'rb', 0xE046: 'lt', 0xE047: 'rt', 0xE04B: 'menu', 0xE04C: 'view',
+    0xE050: 'ls_down', 0xE051: 'rs_down', 0xE052: 'ls_up', 0xE053: 'rs_up', 0xE054: 'ls_horizontal', 0xE055: 'rs_horizontal',
+    0xE056: 'ls', 0xE057: 'rs', 0xE058: 'ls_right', 0xE059: 'rs_right', 0xE05A: 'ls_left', 0xE05B: 'rs_left',
+    0xE05C: 'ls_vertical', 0xE05D: 'rs_vertical', 0xE05E: 'stick_l', 0xE05F: 'stick_r',
+    0xE049: 'dpad', 0xE060: 'dpad_up', 0xE061: 'dpad_down', 0xE062: 'dpad_left', 0xE063: 'dpad_right', 0xE064: 'dpad_vertical',
+    0xE065: 'dpad_horizontal',
+}
+# The button guide's and the action prompt's pictures, and the button of the font each one shows
+XBOX_HUD_TEXTURES = {'Nt_KeyTexA_00': 0xE040, 'Nt_KeyTexB_00': 0xE041, 'Nt_KeyTexX_00': 0xE042, 'Nt_KeyTexY_00': 0xE043,
+                     'Nt_KeyTexL_00': 0xE044, 'Nt_KeyTexZL_00': 0xE046, 'Nt_KeyTexLSt_00': 0xE052, 'Nt_KeyTexLSt_01': 0xE05E}
+HUD_SIZE = 108
+
+
+def xbox_pictures(by_position):
+    """Code point -> name in a gamepad set. by_position: the Switch's A is the button on the right, an Xbox pad's B."""
+    faces = zip((0xE040, 0xE041, 0xE042, 0xE043), 'abxy')
+    return XBOX_GLYPHS | {code: 'face_' + (FACE_BY_POSITION[name] if by_position else name) for code, name in faces}
+
+
+def picture(style, name, size):
+    return svg_raster.rasterize((ART / XBOX_SETS[style] / f'{name}.svg').read_text(), size)
+
+
+def xbox_font(otf, style, by_position, offset):
+    """The button font as a BFFNT: the set's pictures, and every other glyph of otf as it is, in white. offset: the game's
+    own of the font on the line (bitmap_font.line_offset)."""
+    font = TTFont(io.BytesIO(otf))
+    glyph_set, scale = font.getGlyphSet(), FONT_SIZE / font['head'].unitsPerEm
+    ascent, descent = round(font['hhea'].ascent * scale), round(-font['hhea'].descent * scale)
+    pictures = xbox_pictures(by_position)
+    size = round(SET_EM[XBOX_SETS[style]] * scale)
+    drawn, codes, blank = [], {}, None
+    for code, name in sorted(font.getBestCmap().items(), key=lambda item: item[0] != ord('?')):   # '?' first: for a code the font lacks
+        advance = round(font['hmtx'][name][0] * scale)
+        if code in pictures:
+            pixels, left, top = picture(style, pictures[code], size), round((advance - size) / 2), round(BUTTON_MIDDLE * scale + size / 2)
+        else:
+            flat = PolygonPen()
+            glyph_set[name].draw(TransformPen(flat, (scale, 0, 0, -scale, 0, 0)))
+            points = [p for polygon in flat.polygons for p in polygon]
+            if not points:
+                key = (0, advance, None)
+                codes[code] = drawn.index(key) if key in drawn else len(drawn)
+                if key not in drawn:
+                    drawn.append(key)
+                continue
+            left, top = math.floor(min(x for x, _ in points)), -math.floor(min(y for _, y in points))
+            side = math.ceil(max(max(x for x, _ in points) - left, max(y for _, y in points) + top))
+            canvas = svg_raster.Canvas(side, side)
+            canvas.paint(canvas.inside([([(x - left, y + top) for x, y in polygon], True) for polygon in flat.polygons]), '#ffffff', 1.0)
+            pixels = canvas.finish()
+        codes[code] = len(drawn)
+        drawn.append((left, advance, (pixels, top)))
+    above = max(ascent, max(shape[1] for _, _, shape in drawn if shape))
+    below = max(descent, max(shape[0].shape[0] - shape[1] for _, _, shape in drawn if shape))
+    glyphs = []
+    for left, advance, shape in drawn:
+        cell = np.zeros((above + below, shape[0].shape[1] if shape else 1, 4))
+        if shape:
+            pixels, top = shape
+            cell[above - top:above - top + pixels.shape[0]] = pixels
+        glyphs.append((left, advance, cell))
+    # The game takes a line's place from the outline font's Windows metrics (1.4.3 main 0xc65800).
+    line, below_line = round(font['OS/2'].usWinAscent * scale), round(font['OS/2'].usWinDescent * scale)
+    return bitmap_font.bffnt(glyphs, codes, FONT_SIZE, line + below_line, line, above + offset)
 
 
 # ---- PlayStation prompts (--prompts playstation, playstation-xbox): the shapes on a PlayStation pad, in the same
@@ -455,9 +518,8 @@ def pc_icons(g, adv, binds=PC_BINDS):
     }
 
 
-def redraw_font(otf, icons, swaps=()):
-    """The OpenType font otf with the glyphs of each (code point, code point) pair of swaps trading places (outlines and
-    horizontal metrics), then every code point of icons (code point -> (advance, draw)) drawn anew, written again by
+def redraw_font(otf, icons):
+    """The OpenType font otf with every code point of icons (code point -> (advance, draw)) drawn anew, written again by
     fontTools. The timestamps stay, so the same input gives the same bytes."""
     font = TTFont(io.BytesIO(otf), recalcTimestamp=False)
     assert font['head'].unitsPerEm == 1000, f'em of {font["head"].unitsPerEm} units, the drawings assume 1000'
@@ -466,11 +528,6 @@ def redraw_font(otf, icons, swaps=()):
     assert not hasattr(top, 'ROS'), 'CID-keyed CFF'   # its glyphs can use different private dictionaries
     charstrings, private, hmtx, cmap = top.CharStrings, top.Private, font['hmtx'], font.getBestCmap()
     nominal = getattr(private, 'nominalWidthX', 0)
-    for a, b in swaps:
-        ga, gb = cmap[a], cmap[b]
-        outline_a, outline_b = charstrings[ga], charstrings[gb]
-        charstrings[ga], charstrings[gb] = outline_b, outline_a
-        hmtx[ga], hmtx[gb] = hmtx[gb], hmtx[ga]
     for cp, (advance, draw) in icons.items():
         pen = T2CharStringPen(advance - nominal, None); draw(pen)   # the width operand is relative to nominalWidthX
         charstrings[cmap[cp]] = pen.getCharString(private=private, globalSubrs=cff.GlobalSubrs)

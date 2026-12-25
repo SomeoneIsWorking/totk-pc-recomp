@@ -24,6 +24,7 @@ import unittest
 import zlib
 from pathlib import Path
 
+import numpy as np
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.recordingPen import RecordingPen
 from fontTools.pens.t2CharStringPen import T2CharStringPen
@@ -31,6 +32,7 @@ from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / 'tools' / 'make_romfs_patches.py'
+sys.path.insert(0, str(ROOT / 'tools'))
 spec = importlib.util.spec_from_file_location('button_icons', ROOT / 'tools' / 'button_icons.py')
 icons = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(icons)
@@ -42,19 +44,24 @@ POSITION = {'nintendo': {'A': 'east', 'B': 'south', 'X': 'north', 'Y': 'west'},
 XBOX_LABEL = {'south': 'A', 'east': 'B', 'west': 'X', 'north': 'Y'}
 PS_SHAPE = {'nintendo': {'A': '○', 'B': '×', 'X': '△', 'Y': '□'},   # A east, B south, X north, Y west
             'xbox': {'A': '×', 'B': '○', 'X': '□', 'Y': '△'}}       # A south, B east, X west, Y north
-STYLE_LAYOUT = {'xbox': 'nintendo', 'xbox-label': 'xbox', 'playstation': 'nintendo', 'playstation-xbox': 'xbox'}
+STYLE_LAYOUT = {'xbox': 'nintendo', 'xbox-label': 'xbox', 'xbox360': 'nintendo', 'xbox360-label': 'xbox',
+                'playstation': 'nintendo', 'playstation-xbox': 'xbox'}
 FACE = {'A': 0xE040, 'B': 0xE041, 'X': 0xE042, 'Y': 0xE043}
-# The glyphs drawn as Xbox icons, with their advance: LB RB LT RT, Menu and View, the d-pad.
-DRAWN = {0xE044: 820, 0xE045: 820, 0xE046: 760, 0xE047: 760, 0xE04B: 640, 0xE04C: 640, 0xE049: 640,
-         **{cp: 640 for cp in range(0xE060, 0xE066)}}
+XBOX = ('xbox', 'xbox-label', 'xbox360', 'xbox360-label')
+SETS = {'xbox': 'gamepad-flat', 'xbox360': 'gamepad-xbox360'}   # tools/port-assets/sets
+FONT_SIZE = {'xbox': 54, 'xbox360': 48}   # of a picture in the bitmap font, in pixels
+# The picture of each button that is not a face button, the sticks among them
+PICTURES = {0xE044: 'lb', 0xE045: 'rb', 0xE046: 'lt', 0xE047: 'rt', 0xE04B: 'menu', 0xE04C: 'view', 0xE049: 'dpad',
+            0xE060: 'dpad_up', 0xE061: 'dpad_down', 0xE062: 'dpad_left', 0xE063: 'dpad_right', 0xE05E: 'stick_l', 0xE05F: 'stick_r'}
+GUIDE = {'Nt_KeyTexL_00': 'lb', 'Nt_KeyTexZL_00': 'lt', 'Nt_KeyTexLSt_00': 'ls_up', 'Nt_KeyTexLSt_01': 'stick_l'}
 
 # restbl: the resource size table's name after its version, in both forms the tool takes.
-VERSIONS = {'v121': dict(common='110', size=72, newest=121, restbl='Nin_NX_NVN.rsizetable.zs'),
+VERSIONS = {'v110': dict(common='110', size=72, newest=110, restbl='Nin_NX_NVN.rsizetable.zs'),
             'v143': dict(common='140', size=108, newest=143, restbl='rsizetable.zs')}
 DEFAULT_FONT, REGIONAL_FONT = 'Font/Font.Nin_NX_NVN.bfarc.zs', 'Font/Font_KRko.Nin_NX_NVN.bfarc.zs'
 PANES = {'T_A_00': 'A', 'T_B_00': 'B', 'T_X_00': 'X', 'T_Y_00': 'Y', 'T_Name_00': 'A'}
 MESSAGES = {**PANES, 'Greeting': 'Hello'}
-R8_UNORM, BC1 = 0x201, 0x1a01
+R8_UNORM, BC1, RGBA8 = 0x201, 0x1a01, 0xb01
 IMAGE = 16384   # an R8 square up to 128 rows, two GOBs wide, block height 16: the size of the game's key images
 
 
@@ -117,11 +124,12 @@ def visibility(data):
 
 def bntx(textures):
     """A BNTX of single-mip square textures: name -> (format, size, image)."""
-    out = bytearray(0x30)
+    out = bytearray(0x40)
     out[0:4], out[0x20:0x24] = b'BNTX', b'NX  '
     table = len(out)
     out += bytes(8 * len(textures))
     struct.pack_into('<IQ', out, 0x24, len(textures), table)
+    images = []
     for k, (name, (fmt, size, image)) in enumerate(textures.items()):
         info = len(out)
         out += bytes(0x80)
@@ -138,9 +146,17 @@ def bntx(textures):
         mips = len(out)
         struct.pack_into('<Q', out, info + 0x70, mips)
         out += bytes(8)
+        images.append((mips, image))
+    data = len(out) + -(len(out) + 0x10) % 0x200
+    out += bytes(data - len(out)) + b'BRTD' + bytes(12)
+    struct.pack_into('<Q', out, 0x30, data)
+    for mips, image in images:
         out += bytes(-len(out) % 0x200)
         struct.pack_into('<Q', out, mips, len(out))
         out += image
+    struct.pack_into('<Q', out, data + 8, len(out) - data)
+    struct.pack_into('<I', out, 0x18, len(out))
+    out += b'_RLT' + struct.pack('<III', len(out), 2, 0) + bytes(0x18) + struct.pack('<QIIII', 0, data, len(out) - data, 0, 0)
     return bytes(out)
 
 
@@ -342,7 +358,7 @@ def cff_font(name, glyphs):
         charstrings[gname], metrics[gname] = pen.getCharString(), (advance, 0)
     fb.setupCFF(name, {'FullName': name}, charstrings, {})
     fb.setupHorizontalMetrics(metrics)
-    fb.setupHorizontalHeader(ascent=800, descent=-200)
+    fb.setupHorizontalHeader(ascent=700, descent=-300)
     fb.setupNameTable({'familyName': name, 'styleName': 'Regular'})
     fb.setupOS2(sTypoAscender=800, usWinAscent=800, usWinDescent=200)
     fb.setupPost()
@@ -390,7 +406,8 @@ class Romfs:
                        'Nt_KeyTexLSt_00': (R8_UNORM, size, rnd.randbytes(IMAGE)),
                        'Nt_KeyTexLSt_01': (R8_UNORM, size, rnd.randbytes(IMAGE))})
         self.text_fonts = [bfotf(cff_font('Text1', LETTERS_1), 0x01020304), bfotf(cff_font('Text2', LETTERS_2), 0x0a0b0c0d)]
-        default = {'scft/External.bfotf': bfotf(cff_font('External', BUTTONS), 0x5a17c3e9), 'fnt/rest.bin': rnd.randbytes(700)}
+        default = {'scft/External.bfotf': bfotf(cff_font('External', BUTTONS), 0x5a17c3e9),
+                   'fcpx/External_00.bfcpx': COMPOSITE, 'fnt/rest.bin': rnd.randbytes(700)}
         if text_fonts:
             default.update(zip(icons.TEXT_FONTS, self.text_fonts))
         mals = sarc({'LayoutMsg/DoCommand_00.msbt': msbt(MESSAGES), 'LayoutMsg/Other_00.msbt': msbt({'T_A_00': 'A'})})
@@ -404,6 +421,7 @@ class Romfs:
             DEFAULT_FONT: sarc(default),
             # The same font under another key: drawn once, stored under each archive's own key.
             REGIONAL_FONT: sarc({'scft/External.bfotf': bfotf(cff_font('External', BUTTONS), 0x77777777),
+                                 'fcpx/External_00.bfcpx': COMPOSITE,
                                  'fnt/rest.bin': rnd.randbytes(500)}),
             **{path: mals for path in self.mals + [self.old_mals]},
         }
@@ -447,6 +465,59 @@ def glyph(f, cp):
     return pen.value, f['hmtx'][name][0]
 
 
+def linear(image, width, height, block):
+    """An RGBA8 image of the Tegra X1's block-linear layout as (height, width, 4), address by address."""
+    gobs, out = (width * 4 + 63) // 64, np.zeros((height, width, 4), np.uint8)
+    for y in range(height):
+        for x in range(width):
+            b = x * 4
+            at = (y // (8 * block) * block * gobs + b // 64 * block + y % (8 * block) // 8) * 512
+            at += (b & 32) << 3 | (y & 6) << 5 | (b & 16) << 1 | (y & 1) << 4 | b & 15
+            out[y, x] = list(image[at:at + 4])
+    return out
+
+
+LINE_OFFSET = -6   # the game's External_00.bfcpx puts its letters that far below the line
+COMPOSITE = (struct.pack('<4sHHIIIIIfII', b'FCPX', 0xfeff, 0x14, 0x09030000, 0x70, 1, 4, 1, 75, 0, 1)
+             + struct.pack('<IIIIIfIIHhfIIII', 0x20, 0x3f, 0, 0, 0, 1, 0, 0x48, 0, LINE_OFFSET, 1, 0, 0, 0, 0x48) + b'External.bfotf\0\0')
+
+
+class BitmapFont:
+    """A BFFNT with one RGBA8 sheet, read from the format's layout."""
+
+    def __init__(self, blob):
+        assert blob[:4] == b'FFNT' and struct.unpack_from('<I', blob, 12)[0] == len(blob)
+        tglp, cwdh, cmap = struct.unpack_from('<III', blob, 0x14 + 0x14)
+        self.cell = blob[tglp:tglp + 2]
+        self.base_line = struct.unpack_from('<h', blob, tglp + 8)[0]
+        self.height, self.ascent = blob[0x14 + 9], blob[0x14 + 11]
+        size, _, _, self.across, _, width, height, sheet = struct.unpack_from('<IhHHHHHI', blob, tglp + 4)
+        self.widths = blob[cwdh + 8:]
+        count = struct.unpack_from('<H', blob, cmap + 0x10)[0]
+        self.codes = {code: index for code, index, _ in struct.iter_unpack('<IHH', blob[cmap + 0x14:cmap + 0x14 + 8 * count])}
+        texture = blob[sheet:sheet + size]
+        info = struct.unpack_from('<Q', texture, struct.unpack_from('<Q', texture, 0x28)[0])[0]
+        assert struct.unpack_from('<I', texture, info + 0x1c)[0] == RGBA8
+        at = struct.unpack_from('<Q', texture, struct.unpack_from('<Q', texture, info + 0x70)[0])[0]
+        self.sheet = linear(texture[at:], width, height, 1 << struct.unpack_from('<I', texture, info + 0x34)[0])[::-1]
+
+    def glyph(self, code):
+        """(left, width, advance, pixels of the cell)"""
+        i = self.codes[code]
+        width, height = self.cell
+        x, y = i % self.across * (width + 1) + 1, i // self.across * (height + 1) + 1
+        return (*struct.unpack_from('<bBB', self.widths, 3 * i), self.sheet[y:y + height, x:x + width])
+
+
+def shown(pixels):
+    """The part of a picture that is not see-through, cut to its edges."""
+    seen = pixels[..., 3] > 0
+    rows, columns = np.flatnonzero(seen.any(1)), np.flatnonzero(seen.any(0))
+    cut = pixels[rows[0]:rows[-1] + 1, columns[0]:columns[-1] + 1].copy()
+    cut[cut[..., 3] == 0] = 0
+    return cut
+
+
 def manifest(out):
     return {line.split('\t')[0]: line.split('\t')[1:] for line in (out / 'manifest.tsv').read_text().splitlines()
             if not line.startswith('#')}
@@ -458,9 +529,9 @@ class PromptsTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory(prefix='totk-prompts-')
         cls.base = Path(cls.tmp.name)
         cls.romfs = {v: Romfs(cls.base / v / 'romfs', v) for v in VERSIONS}
-        cls.outs = {}
+        cls.outs, cls.drawn = {}, {}
         for v, romfs in cls.romfs.items():
-            for style in ('plain', 'xbox', 'xbox-label', 'playstation', 'playstation-xbox', 'pc'):
+            for style in ('plain', *XBOX, 'playstation', 'playstation-xbox', 'pc'):
                 out = cls.base / v / style
                 proc = romfs.run(out, *(() if style == 'plain' else ('--prompts', style)))
                 assert proc.returncode == 0, proc.stderr
@@ -470,7 +541,7 @@ class PromptsTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def each(self, styles=('xbox', 'xbox-label')):
+    def each(self, styles=XBOX):
         """(RomFS, style, overlay folder, summary) of every run of these styles."""
         return [(self.romfs[v], style, out, summary) for (v, style), (out, summary) in self.outs.items()
                 if style in styles]
@@ -494,13 +565,11 @@ class PromptsTest(unittest.TestCase):
                 panes, messages = pane_texts(after['blyt/DoCommand_00.bflyt']), {}
                 for path in romfs.mals if layout == 'nintendo' else []:
                     messages[path] = message_texts(sarc_files(romfs.read(out, path))['LayoutMsg/DoCommand_00.msbt'])
-                original = font(sarc_files(romfs.contents[DEFAULT_FONT])['scft/External.bfotf'])
-                for path in (DEFAULT_FONT, REGIONAL_FONT):
-                    drawn = font(sarc_files(romfs.read(out, path))['scft/External.bfotf'])
-                    for b, cp in FACE.items():
-                        self.assertEqual(glyph(drawn, cp), glyph(original, FACE[label[b]]), f'{path}: glyph of {b}')
+                drawn = self.bitmap_font(romfs, out, DEFAULT_FONT)
+                for b, cp in FACE.items():
+                    self.assert_picture(drawn.glyph(cp)[3], style, f'face_{label[b].lower()}', f'glyph of {b}')
                 for b in FACE:
-                    self.assertEqual(new[f'Nt_KeyTex{b}_00'], old[f'Nt_KeyTex{label[b]}_00'], f'action prompt image of {b}')
+                    self.assert_picture(self.image(new[f'Nt_KeyTex{b}_00']), style, f'face_{label[b].lower()}', f'action prompt image of {b}')
                     self.assertEqual(panes[f'T_{b}_00'], label[b], f'diamond letter of {b}')
                     for path, texts in messages.items():
                         self.assertEqual(texts[f'T_{b}_00'], label[b], f'{path}: diamond message of {b}')
@@ -512,7 +581,7 @@ class PromptsTest(unittest.TestCase):
 
     def test_xbox_label_diamond_moves_letters_bars_and_hold_flashes(self):
         # playstation-xbox plays the face buttons where an Xbox pad has them, so its diamond moves the same way
-        for romfs, _, out, _ in self.each(('xbox-label', 'playstation-xbox')):
+        for romfs, _, out, _ in self.each(('xbox-label', 'xbox360-label', 'playstation-xbox')):
             before = sarc_files(romfs.contents[romfs.common])['blyt/DoCommand_00.bflyt']
             after = sarc_files(romfs.read(out, romfs.common))['blyt/DoCommand_00.bflyt']
             old, new = pane_positions(before), pane_positions(after)
@@ -526,53 +595,64 @@ class PromptsTest(unittest.TestCase):
                              zip(old['N_LoopA_03'], old['P_CaptureB_01'], old['P_CaptureA_01'])))
 
     def test_nintendo_layout_diamonds_keep_the_switch_positions(self):
-        for romfs, _, out, _ in self.each(('xbox', 'playstation')):
+        for romfs, _, out, _ in self.each(('xbox', 'xbox360', 'playstation')):
             before = sarc_files(romfs.contents[romfs.common])['blyt/DoCommand_00.bflyt']
             after = sarc_files(romfs.read(out, romfs.common))['blyt/DoCommand_00.bflyt']
             self.assertEqual(pane_positions(after), pane_positions(before))
 
-    def test_other_buttons_are_drawn_as_xbox_icons(self):
-        for romfs, style, out, _ in self.each():
-            with self.subTest(version=romfs.version, style=style):
-                original = font(sarc_files(romfs.contents[DEFAULT_FONT])['scft/External.bfotf'])
-                default = sarc_files(romfs.read(out, DEFAULT_FONT))
-                drawn = font(default['scft/External.bfotf'])
-                for cp in range(0xE040, 0xE069):
-                    outline, advance = glyph(drawn, cp)
-                    if cp in DRAWN:
-                        self.assertNotEqual(outline, glyph(original, cp)[0], f'U+{cp:04X} drawn')
-                        self.assertEqual(advance, DRAWN[cp], f'U+{cp:04X} advance')
-                    elif cp not in FACE.values():
-                        self.assertEqual((outline, advance), glyph(original, cp), f'U+{cp:04X} kept')
-                # The letters are holes in the key: LB is the key, L, and B with its two counters.
-                moves = sum(op == 'moveTo' for op, _ in glyph(drawn, 0xE044)[0])
-                self.assertEqual(moves, 5)
-                self.assertEqual(sum(op == 'moveTo' for op, _ in glyph(drawn, 0xE047)[0]), 1 + 1 + 1 + 1)   # RT: key, R + counter, T
-                self.assertEqual(sum(op == 'moveTo' for op, _ in glyph(drawn, 0xE060)[0]), 2)              # d-pad up: cross, arrow
-                # The text fonts and the archives' other members stay byte for byte; both archives hold the same font.
-                before = sarc_files(romfs.contents[DEFAULT_FONT])
-                self.assertEqual({k: v for k, v in default.items() if k != 'scft/External.bfotf'},
-                                 {k: v for k, v in before.items() if k != 'scft/External.bfotf'})
-                regional = sarc_files(romfs.read(out, REGIONAL_FONT))
-                self.assertEqual(regional['fnt/rest.bin'], sarc_files(romfs.contents[REGIONAL_FONT])['fnt/rest.bin'])
-                self.assertEqual(unbfotf(regional['scft/External.bfotf']), unbfotf(default['scft/External.bfotf']))
-                self.assertEqual(struct.unpack_from('<I', regional['scft/External.bfotf'])[0] ^ MAGIC, 0x77777777)
+    def bitmap_font(self, romfs, out, archive):
+        """The font the button font's composite names, in place of the outline font."""
+        members = sarc_files(romfs.read(out, archive))
+        composite = members['fcpx/External_00.bfcpx']
+        name = composite[composite.index(b'External'):].split(b'\0')[0].decode()
+        return BitmapFont(members['font/' + name])
 
-    def test_button_guide_images_show_the_same_icons(self):
+    def image(self, texture):
+        fmt, size, data = texture
+        self.assertEqual(fmt, RGBA8)
+        return linear(data, size, size, 16)
+
+    def assert_picture(self, pixels, style, name, what):
+        """pixels show the set's picture of that name: the button guide's fills its image, the font's stands in a cell."""
+        style = style.removesuffix('-label')
+        size = 108 if len(pixels) == 108 else FONT_SIZE[style]
+        key = style, name, size
+        if key not in self.drawn:
+            svg = (ROOT / 'tools' / 'port-assets' / 'sets' / SETS[style] / f'{name}.svg').read_text()
+            self.drawn[key] = shown((icons.svg_raster.rasterize(svg, size) * 255 + 0.5).astype(np.uint8))
+        cut = shown(pixels)
+        self.assertEqual(cut.shape, self.drawn[key].shape, what)
+        self.assertTrue(np.array_equal(cut, self.drawn[key]), what)
+
+    def test_other_buttons_are_drawn_as_the_sets_pictures(self):
         for romfs, style, out, _ in self.each():
             with self.subTest(version=romfs.version, style=style):
-                size = VERSIONS[romfs.version]['size']
-                before = sarc_files(romfs.contents[romfs.common])
-                after = sarc_files(romfs.read(out, romfs.common))
-                self.assertEqual(len(after['timg/__Combined.bntx']), len(before['timg/__Combined.bntx']))
-                old, new = bntx_images(before['timg/__Combined.bntx']), bntx_images(after['timg/__Combined.bntx'])
-                glyphs = icons.xbox_icons(icons.text_glyphs(romfs.text_fonts))
-                for name, cp in icons.HUD_TEXTURES.items():
-                    fmt, width, image = new[name]
-                    pixels = bytes(image[icons.gob_offset(x, y, (size + 63) // 64, 16)] for y in range(size) for x in range(size))
-                    self.assertEqual(pixels, icons.rasterize(glyphs[cp][1], size), name)
-                    self.assertEqual({pixels[0], pixels[-1], max(pixels)}, {0, 255}, name)   # a margin around a white key
-                self.assertEqual(new['Nt_KeyTexLSt_00'], old['Nt_KeyTexLSt_00'])
+                before, default = sarc_files(romfs.contents[DEFAULT_FONT]), sarc_files(romfs.read(out, DEFAULT_FONT))
+                drawn = self.bitmap_font(romfs, out, DEFAULT_FONT)
+                for cp, name in PICTURES.items():
+                    self.assert_picture(drawn.glyph(cp)[3], style, name, f'U+{cp:04X}')
+                original = font(before['scft/External.bfotf'])
+                for cp in range(0xE040, 0xE069):   # every code point keeps its place in the text
+                    self.assertEqual(drawn.glyph(cp)[2], round(glyph(original, cp)[1] * 75 / 1000), f'U+{cp:04X} advance')
+                windows = original['OS/2']
+                self.assertEqual((drawn.height, drawn.ascent), (round((windows.usWinAscent + windows.usWinDescent) * 75 / 1000),
+                                                                round(windows.usWinAscent * 75 / 1000)))
+                rows = np.flatnonzero(drawn.glyph(0xE040)[3][..., 3].any(axis=1))
+                self.assertAlmostEqual(drawn.base_line - (rows[0] + rows[-1] + 1) / 2,
+                                       icons.BUTTON_MIDDLE * 75 / 1000 + LINE_OFFSET, delta=1.5)
+                # Every other member stays byte for byte, and both archives hold the same font.
+                new = {'fcpx/External_00.bfcpx', 'font/External.bffnt'}
+                self.assertEqual({k: v for k, v in default.items() if k not in new}, {k: v for k, v in before.items() if k not in new})
+                regional = sarc_files(romfs.read(out, REGIONAL_FONT))
+                self.assertEqual({k: regional[k] for k in new}, {k: default[k] for k in new})
+
+    def test_button_guide_images_show_the_same_pictures(self):
+        for romfs, style, out, _ in self.each():
+            with self.subTest(version=romfs.version, style=style):
+                before, after = sarc_files(romfs.contents[romfs.common]), sarc_files(romfs.read(out, romfs.common))
+                new = bntx_images(after['timg/__Combined.bntx'])
+                for name, picture in GUIDE.items():
+                    self.assert_picture(self.image(new[name]), style, picture, name)
                 for member in before:   # the 60 fps patch and the prompts touch only these
                     if member not in ('timg/__Combined.bntx', 'blyt/DoCommand_00.bflyt') and not member.startswith('anim/'):
                         self.assertEqual(after[member], before[member], member)
@@ -667,7 +747,7 @@ class PromptsTest(unittest.TestCase):
                         self.assertEqual(after[member], before[member], member)
 
     def test_resource_size_table_grows_with_the_fonts(self):
-        for romfs, style, out, summary in self.each(('xbox', 'xbox-label', 'playstation', 'playstation-xbox', 'pc')):
+        for romfs, style, out, summary in self.each((*XBOX, 'playstation', 'playstation-xbox', 'pc')):
             with self.subTest(version=romfs.version, style=style):
                 table = restbl_sizes(romfs.read(out, romfs.restbl))
                 original = restbl_sizes(romfs.contents[romfs.restbl])
@@ -683,12 +763,12 @@ class PromptsTest(unittest.TestCase):
                 self.assertEqual(set(table), set(original))
 
     def test_manifest_lists_what_changed_with_both_hashes(self):
-        for romfs, style, out, _ in self.each(('plain', 'xbox', 'xbox-label', 'playstation', 'playstation-xbox', 'pc')):
+        for romfs, style, out, _ in self.each(('plain', *XBOX, 'playstation', 'playstation-xbox', 'pc')):
             with self.subTest(version=romfs.version, style=style):
                 expect = {romfs.common}
                 if style != 'plain':
                     expect |= {DEFAULT_FONT, REGIONAL_FONT, romfs.restbl}
-                    expect |= set(romfs.mals) if style in ('xbox', 'playstation', 'playstation-xbox', 'pc') else set()
+                    expect |= set(romfs.mals) if style in ('xbox', 'xbox360', 'playstation', 'playstation-xbox', 'pc') else set()
                 lines = manifest(out)
                 self.assertEqual(set(lines), expect)
                 for path, (size, sha, original) in lines.items():
@@ -781,12 +861,12 @@ class PromptsTest(unittest.TestCase):
         self.assertEqual((outputs[0] / 'manifest.tsv').read_bytes(), (outputs[1] / 'manifest.tsv').read_bytes())
 
     def test_same_input_same_output_and_the_older_flag(self):
-        romfs = self.romfs['v121']
+        romfs = self.romfs['v110']
         for flags in (('--prompts', 'xbox'), ('--xbox-prompts',)):
             out = self.base / 'again' / '-'.join(flags)
             proc = romfs.run(out, *flags)
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertEqual((out / 'manifest.tsv').read_bytes(), (self.outs['v121', 'xbox'][0] / 'manifest.tsv').read_bytes())
+            self.assertEqual((out / 'manifest.tsv').read_bytes(), (self.outs['v110', 'xbox'][0] / 'manifest.tsv').read_bytes())
 
     def test_reuse_links_the_files_that_match_and_writes_the_same_overlay(self):
         romfs = self.romfs['v143']
@@ -820,12 +900,12 @@ class PromptsTest(unittest.TestCase):
         # The game starts --background runs for a folder it lacks (runtime/romfs.c romfs_folders_prepare): the menu and
         # the start, or a restart while the last run goes on, can start two for one folder. Each writes its own
         # <out>.part-<pid>; the first to finish renames it into place, the other drops its own.
-        romfs = self.romfs['v121']
-        want = (self.outs['v121', 'xbox'][0] / 'manifest.tsv').read_bytes()
+        romfs = self.romfs['v110']
+        want = (self.outs['v110', 'xbox'][0] / 'manifest.tsv').read_bytes()
         base = self.base / 'publish'
         out = base / 'romfs-patches-xbox'
         base.mkdir()
-        command = [sys.executable, '-I', str(TOOL), '--version', 'v121', '--romfs', str(romfs.folder), '--out', str(out),
+        command = [sys.executable, '-I', str(TOOL), '--version', 'v110', '--romfs', str(romfs.folder), '--out', str(out),
                    '--prompts', 'xbox', '--background']
         runs = [subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(2)]
         results = [(p.returncode, *out) for p in runs for out in [p.communicate()]]
@@ -866,15 +946,23 @@ class PromptsTest(unittest.TestCase):
         self.assertEqual((out / 'manifest.tsv').read_bytes(), want)
         self.assertFalse((out / 'extra.zs').exists())
 
+    def test_xbox_prompts_need_the_loading_screen_patch(self):
+        """Their button font is a bitmap font; every version the tool draws it for has the patch set that allows it."""
+        for version in ('v110', 'v121', 'v143'):
+            patched = 'set bitmap_font ' in (ROOT / 'recomp' / f'patches-{version}.txt').read_text(encoding='utf-8')
+            proc = subprocess.run([sys.executable, '-I', str(TOOL), '--version', version, '--prompts', 'xbox', '--romfs',
+                                   str(self.base / 'none')], capture_output=True, text=True)
+            self.assertEqual('needs game 1.1.0 or 1.4.3' not in proc.stderr, patched, (version, proc.stderr))
+
     def test_unrecognised_romfs_fails_before_writing(self):
         cases = {'no text fonts': (dict(text_fonts=False), icons.TEXT_FONTS[0]),
                  'no size entry': (dict(restbl_skips=(REGIONAL_FONT,)), 'has no entry in the resource size table'),
                  'compressed L image': (dict(l_format=BC1), 'Nt_KeyTexL_00: format')}
         for i, (case, (options, message)) in enumerate(cases.items()):
             with self.subTest(case):
-                romfs = Romfs(self.base / 'bad' / str(i) / 'romfs', 'v121', **options)
+                romfs = Romfs(self.base / 'bad' / str(i) / 'romfs', 'v110', **options)
                 out = self.base / 'bad' / str(i) / 'out'
-                proc = romfs.run(out, '--prompts', 'xbox-label')
+                proc = romfs.run(out, '--prompts', 'playstation-xbox')
                 self.assertNotEqual(proc.returncode, 0)
                 self.assertIn(message, proc.stderr)
                 self.assertFalse(out.exists(), 'a failed run writes nothing')

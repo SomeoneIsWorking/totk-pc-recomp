@@ -63,6 +63,13 @@ def version_tag(version):
     return 'v' + version.replace('.', '')
 
 
+def prompt_tools(tools):
+    """What draws the button prompts: the programs, and the pictures of the Xbox ones."""
+    return [*(tools / n for n in ('make_romfs_patches.py', 'ultrawide_layout.py', 'button_icons.py', 'bitmap_font.py',
+                                  'svg_raster.py')),
+            *(tools / 'port-assets' / 'sets' / s / 'set.json' for s in ('gamepad-flat', 'gamepad-xbox360'))]
+
+
 @dataclass(frozen=True)
 class Layout:
     root: Path
@@ -118,8 +125,7 @@ class Layout:
         need = [self.python, self.tools / 'extract.py', self.tools / 'ncz.py', self.tools / 'package_image.py',
                 self.tools / 'build_game.py',
                 self.tools / 'prepare_shaders.py',
-                self.tools / 'pack_shader_cache.py', self.tools / 'make_romfs_patches.py', self.tools / 'ultrawide_layout.py',
-                self.tools / 'button_icons.py',
+                self.tools / 'pack_shader_cache.py', *prompt_tools(self.tools),
                 self.tools / 'vendor' / 'macnativegames' / 'extract_shared_fonts.py',
                 self.recomp / 'gen.py',
                 self.clang,

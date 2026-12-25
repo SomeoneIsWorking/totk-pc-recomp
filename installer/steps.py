@@ -49,7 +49,7 @@ else:
 
 from . import ini, screens
 from . import layout as layouts
-from .layout import EXE, SUPPORTED, version_tag
+from .layout import EXE, SUPPORTED, prompt_tools, version_tag
 from .runner import InstallError, Step
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
@@ -1596,8 +1596,8 @@ class Prepare(Step):
     def key(self, ctx):
         layout = ctx.layout
         xlate_id = layout.xlate.with_suffix('.id')
-        tools = [layout.tools / n for n in ('prepare_shaders.py', 'shader_census.py', 'make_romfs_patches.py',
-                                            'pack_shader_cache.py', 'ultrawide_layout.py', 'button_icons.py')]
+        tools = [*(layout.tools / n for n in ('prepare_shaders.py', 'shader_census.py', 'pack_shader_cache.py')),
+                 *prompt_tools(layout.tools)]
         # not the compile key: a rebuild for the mods' code cheats keeps the prepared shaders
         return fingerprint('prepare-2', ctx.keys['extract'], runtime_key(ctx), layout.xlate, xlate_id,
                            shader_list_text(layout), *tools)
@@ -1637,9 +1637,9 @@ class Prepare(Step):
                               dest / 'romfs-patches'])
         if code:
             raise InstallError('prepare.romfs_patches_failed', code=code, log=str(log))
-        # The same with Xbox and PlayStation button icons in the prompts, for prompts = xbox and playstation
+        # The same with Xbox and PlayStation button icons in the prompts, for prompts = xbox, xbox360 and playstation
         # (make_romfs_patches.py --prompts): romfs-patches-xbox for the Nintendo pad layout, romfs-patches-xbox-label
-        # for xbox and auto, and romfs-patches-playstation / -playstation-xbox likewise (runtime/input_map.c
+        # for xbox and auto, and romfs-patches-xbox360 / -xbox360-label and -playstation / -playstation-xbox likewise (runtime/input_map.c
         # input_prompts_folder). All are written on every install, so the menu choices work without another run of
         # the setup. Optional: when one fails, the game keeps the Switch prompts with that layout and the menu says the
         # files are missing, so the setup warns once and goes on. The keyboard and mouse prompts are the PcPrompts
@@ -1726,8 +1726,7 @@ class PcPrompts(Step):
 
     def key(self, ctx):
         layout = ctx.layout
-        tools = [layout.tools / n for n in ('make_romfs_patches.py', 'ultrawide_layout.py', 'button_icons.py')]
-        return fingerprint('pc-prompts-1', ctx.keys['extract'], *tools, bind_lines(ctx.dest))
+        return fingerprint('pc-prompts-1', ctx.keys['extract'], *prompt_tools(layout.tools), bind_lines(ctx.dest))
 
     def current(self, ctx, record):
         return record.get('failed') or (ctx.dest / 'romfs-patches-pc' / 'manifest.tsv').is_file()

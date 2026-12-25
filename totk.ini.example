@@ -157,6 +157,8 @@
 # Crash guards: game code that crashes on stale data skips it instead (0 = the game's own code).
 # An optional reference holding an invalid value is treated as absent.
 # optref_guard = 1
+# The loading screen does not wait for a button font of pictures (the Xbox prompts; 1.1.0 and 1.4.3 only).
+# bitmap_font_guard = 1
 # A Recall or Ultrahand target the game would crash on is skipped for that frame.
 # ability_guard = 1
 # A model scene report row with an out-of-range index is skipped for that frame (1.4.3 only).
@@ -489,7 +491,8 @@
 # (the Quick Access menu in SteamOS's Game Mode) get the gamepad while they are open. Read at start.
 # pad_background = auto
 # The buttons the game's prompts show: nintendo (the game's own), xbox (LB RB LT RT, Menu, View and a d-pad cross,
-# and A B X Y as labelled on the button pad_layout presses: with nintendo, A shows as B and X as Y), playstation
+# and A B X Y as labelled on the button pad_layout presses: with nintendo, A shows as B and X as Y), xbox360 (the
+# same in the colours of an Xbox 360 pad), playstation
 # (○ × △ □, L1 R1 L2 R2, Options and Share, on the button pad_layout presses: with nintendo, A shows as ○), or pc
 # (the key or mouse button the keyboard defaults press each button with: E, Shift, Space, left click, Q, R, right
 # click, F, Tab, M, 1 to 4, W A S D, Ctrl, C, and the mouse for the right stick, whatever pad_layout). Read at start

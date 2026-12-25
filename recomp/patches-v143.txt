@@ -1191,6 +1191,13 @@ site grass  main 2063454 52a84f48 @page:x8 b9408108  # mov w8, #62.5      -> ldr
 site grass  main 2063460 52a83f48 @page:x8 b9409108  # mov w8, #31.25     -> ldr w8, [page+144]
 
 
+# Button font without a scalable font of its own. The loading screen asks main+0xcf5568 to prepare a font's letters by
+# name and waits until the answer is not negative; it looks only among the scalable fonts, so a button font that is a
+# bitmap font (tools/make_romfs_patches.py, the Xbox prompts) keeps it waiting for good. A name that is not in the list
+# has nothing to prepare: the answer becomes 0. "Busy" and "all 32 requests taken" stay negative.
+set bitmap_font TOTK_BITMAP_FONT_GUARD 1
+site bitmap_font main cf55e4 12800014 52800014   # mov w20, #-1 -> mov w20, #0
+
 # Optional reference with an invalid value (#1005). main+0x1bd0138 reads an optional reference at object +0x6b0 (null or
 # a holder whose first word is the target, bit 0 a tag) and checks it only for null: ldr x8, [x19, #0x6b0]; cbz x8;
 # ldr x21, [x8]. Players' crash reports show the field holding 0xffffffffffffffff after minutes to hours of play, and

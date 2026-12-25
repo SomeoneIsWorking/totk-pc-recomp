@@ -1,3 +1,6 @@
 [submodule "runtime/third_party/switch-package-reader"]
 	path = runtime/third_party/switch-package-reader
 	url = https://github.com/SomeoneIsWorking/switch-package-reader.git
+[submodule "tools/port-assets"]
+	path = tools/port-assets
+	url = https://github.com/SomeoneIsWorking/port-assets.git

@@ -352,6 +352,11 @@ int probe_cfg(void) {
               EQ(input_prompts_folder(PROMPTS_PLAYSTATION, "auto"), "romfs-patches-playstation-xbox") &&
               EQ(input_prompts_folder(PROMPTS_PLAYSTATION, NULL), "romfs-patches-playstation-xbox"),
           "prompts: the PlayStation shapes by position for the Nintendo layout, by label for xbox and auto");
+    CHECK(input_prompts_pick("Xbox360", "nintendo") == PROMPTS_XBOX360 &&
+              EQ(input_prompts_folder(PROMPTS_XBOX360, "nintendo"), "romfs-patches-xbox360") &&
+              EQ(input_prompts_folder(PROMPTS_XBOX360, "xbox"), "romfs-patches-xbox360-label") &&
+              EQ(input_prompts_folder(PROMPTS_XBOX360, NULL), "romfs-patches-xbox360-label"),
+          "prompts: the Xbox 360 pictures by position for the Nintendo layout, by label for xbox and auto");
     // romfs-patches-xbox shows A as B (tests/romfs_prompts_test.py checks the folders' contents). It is right exactly
     // where the layout puts A on the east button, which an Xbox pad labels B. The PlayStation folder shows A as the
     // circle there, so its name follows the same split.
