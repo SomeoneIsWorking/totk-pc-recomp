@@ -21,7 +21,7 @@ The built-in table is [recomp/patches-v110.txt](../recomp/patches-v110.txt). The
 | ability | 2 | Check the Recall / Ultrahand target actor and drop stale or non-writable targets before the game dereferences them (`TOTK_ABILITY_GUARD`, `runtime/ov_ability.c`). |
 | audiodrain | 1 | Sends the audio thread back to its command ring after each list (main+0x7bf0d0 -> main+0x7bec38), so every queued list is drained per 5 ms audio frame (#337). Follows `TOTK_AUDIO_DRAIN_FIX`. |
 | mouse_direct | 82 | Direct raw-count mouse camera across camera input, activity, free orbit, Ultrahand and the 16 `ExecutePlayerCamera*` modes (`runtime/mouse_direct.c`, `layout_110`); follows `TOTK_MOUSE_DIRECT_PATCH` and `mouse_mode = direct`. |
-| bitmap_font | 1 | Answer 0 instead of -1 when the loading screen asks for the letters of a font that is not scalable (`main+0x11c2894`), as the button font of the Xbox prompts is. Follows `TOTK_BITMAP_FONT_GUARD`. |
+| bitmap_font | 4 | Answer 0 instead of -1 when the loading screen asks for the letters of a font that is not scalable (`main+0x11c2894`), as the button font of the Xbox prompts is, and keep the text's colour off the letters of a font with pictures in colour (`main+0x377d4`, `main+0x322dc`, `main+0x322e4`). Follows `TOTK_BITMAP_FONT_GUARD`. |
 | optref | 1 | Treat a negative optional reference at object +0x6b0 (`main+0x163159c`) as absent instead of dereferencing it (#1005). Follows `TOTK_OPTREF_GUARD`. |
 | lightning | 3 | Scale the three thunderstorm chance draws by the time object's 30 Hz ratio, at most 1; `TOTK_LIGHTNING_FIX` defaults on. |
 

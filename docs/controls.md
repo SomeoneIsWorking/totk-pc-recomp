@@ -35,7 +35,7 @@ Esc is unbound in the game; it opens the settings menu and releases the mouse cu
 
 `TOTK_PROMPTS` (`prompts`, the *Button prompts* row on the Controls tab, read at start) picks the controller whose buttons the game's prompts show: `nintendo` (default) keeps the game's own, `xbox` shows an Xbox controller's in one colour, `xbox360` the same in the colours of an Xbox 360 controller, `playstation` a PlayStation controller's, `pc` the keyboard and mouse (PC button prompts, below).
 
-The Xbox pictures are a bitmap font, which the loading screen accepts only with the patch set `bitmap_font` (games 1.1.0 and 1.4.3). On 1.2.1 the setup makes no Xbox prompts and the game keeps the Switch ones.
+The Xbox pictures are a bitmap font, which the loading screen accepts only with the patch set `bitmap_font` (games 1.1.0 and 1.4.3). On 1.2.1 the setup makes no Xbox prompts and the game keeps the Switch ones. The one-colour pictures take the colour of the text around them, as the game's own do; the same patch set keeps the Xbox 360 ones in their own colours on dark and light bars, and both fade with the text.
 
 - L, R, ZL, ZR, Plus and Minus become LB, RB, LT, RT, Menu and View, and the d-pad and stick prompts show an Xbox controller's with the direction meant. The pictures are the sets `gamepad-flat` and `gamepad-xbox360` of `tools/port-assets`.
 - A, B, X and Y name the label of the button the pad layout presses, so each prompt names the button to press. `pad_layout = nintendo` plays an Xbox pad by position: the right button, labelled B, does Switch A (interact, confirm), and the bottom one, labelled A, does Switch B (run, cancel), so the prompts swap A with B and X with Y. `xbox` and `auto` put Switch A on the button labelled A, and the letters stay.

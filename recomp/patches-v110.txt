@@ -277,6 +277,13 @@ site mouse_direct main 1d53974 bd403bec 94a76983   # ShieldSurfing: ldr s12, [sp
 # has nothing to prepare: the answer becomes 0. "Busy" and "all 32 requests taken" stay negative.
 set bitmap_font TOTK_BITMAP_FONT_GUARD 1
 site bitmap_font main 11c2894 12800014 52800014   # mov w20, #-1 -> mov w20, #0
+# Black text makes coloured pictures black: the game tints a font's pixels with its text box's black and white colours
+# and with each letter's own. A font whose sheet format has bit 4 (tools/bitmap_font.py OWN_COLOUR) gets neither. The
+# first tint is a flag of the sheet, set where it is made (x22 the font's TGLP, +0xa the format).
+site bitmap_font main 377d4 52800026 794016c6 530410c6 520000c6   # mov w6, #1 -> ldrh w6, [x22, #0xa]; ubfx w6, w6, #4, #1; eor w6, w6, #1
+# The second is stored with each letter: white, with the alpha kept (x19 the letter, +0x1c the format; x9 is free).
+site bitmap_font main 322dc b9400288 b9400288 79403a69 13041129 2a492108   # ldr w8, [x20]; ldrh w9, [x19, #0x1c]; sbfx w9, w9, #4, #1; orr w8, w8, w9, lsr #8
+site bitmap_font main 322e4 b9400688 b9400688 79403a69 13041129 2a492108   # ldr w8, [x20, #4], then the same
 
 # Optional reference with an invalid value (#1005). The same guard as set optref in patches-v143.txt (main+0x1bd01c0)
 # and patches-v121.txt (main+0x1622bec), here for 1.1.0's main+0x163159c (function main+0x1631510):

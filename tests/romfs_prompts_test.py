@@ -491,7 +491,7 @@ class BitmapFont:
         self.cell = blob[tglp:tglp + 2]
         self.base_line = struct.unpack_from('<h', blob, tglp + 8)[0]
         self.height, self.ascent = blob[0x14 + 9], blob[0x14 + 11]
-        size, _, _, self.across, _, width, height, sheet = struct.unpack_from('<IhHHHHHI', blob, tglp + 4)
+        size, _, self.format, self.across, _, width, height, sheet = struct.unpack_from('<IhHHHHHI', blob, tglp + 4)
         self.widths = blob[cwdh + 8:]
         count = struct.unpack_from('<H', blob, cmap + 0x10)[0]
         self.codes = {code: index for code, index, _ in struct.iter_unpack('<IHH', blob[cmap + 0x14:cmap + 0x14 + 8 * count])}
@@ -631,6 +631,8 @@ class PromptsTest(unittest.TestCase):
                 drawn = self.bitmap_font(romfs, out, DEFAULT_FONT)
                 for cp, name in PICTURES.items():
                     self.assert_picture(drawn.glyph(cp)[3], style, name, f'U+{cp:04X}')
+                # bit 4: patch set bitmap_font keeps the text's colour off the letters
+                self.assertEqual(drawn.format, 0x10 if style.startswith('xbox360') else 0)
                 original = font(before['scft/External.bfotf'])
                 for cp in range(0xE040, 0xE069):   # every code point keeps its place in the text
                     self.assertEqual(drawn.glyph(cp)[2], round(glyph(original, cp)[1] * 75 / 1000), f'U+{cp:04X} advance')

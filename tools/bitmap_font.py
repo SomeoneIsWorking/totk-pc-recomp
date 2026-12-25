@@ -10,6 +10,7 @@ RGBA8_UNORM = 0xb01
 GOB_BYTES, GOB_ROWS = 64, 8
 BLOCK_GOBS_LOG2 = 4
 PAGE = 0x1000
+OWN_COLOUR = 0x10   # the sheet format (the loader takes 0 to 0x13): letters take only the alpha of the text (patch set bitmap_font)
 
 
 def align(n, to):
@@ -117,9 +118,10 @@ def bntx(name, pixels):
     return bytes(out)
 
 
-def bffnt(glyphs, codes, width, height, ascent, base_line, sheet_width=512):
+def bffnt(glyphs, codes, width, height, ascent, base_line, own_colour=False, sheet_width=512):
     """The font file. glyphs: [(left, advance, pixels)], pixels (rows, columns, 4) of 0..1 with the base line under
-    row base_line, all of one number of rows; the first is drawn for a code the font lacks. codes: code point -> index in glyphs."""
+    row base_line, all of one number of rows; the first is drawn for a code the font lacks. codes: code point -> index in glyphs.
+    own_colour: the text's colour does not tint the pictures."""
     rows = glyphs[0][2].shape[0]
     cell = max(g[2].shape[1] for g in glyphs)
     across = (sheet_width - 1) // (cell + 1)
@@ -144,7 +146,7 @@ def bffnt(glyphs, codes, width, height, ascent, base_line, sheet_width=512):
     struct.pack_into('<4sHHIIHH', out, 0, b'FFNT', 0xfeff, head, 0x04010000, len(out), 4, 0)
     struct.pack_into('<4sIBBBBhHbBBBIII', out, head, b'FINF', 0x20, 1, height, width, ascent, height, 0, *widths_of(glyphs[0]), 1,
                      tglp + 8, cwdh + 8, cmap + 8)
-    struct.pack_into('<4sIBBBBIhHHHHHI', out, tglp, b'TGLP', cwdh - tglp, cell, rows, 1, cell, len(texture), base_line, 0, across, down,
+    struct.pack_into('<4sIBBBBIhHHHHHI', out, tglp, b'TGLP', cwdh - tglp, cell, rows, 1, cell, len(texture), base_line, OWN_COLOUR if own_colour else 0, across, down,
                      sheet_width, sheet_height, sheet_at)
     out[sheet_at:sheet_at + len(texture)] = texture
     struct.pack_into('<4sIHHI', out, cwdh, b'CWDH', cwdh_size, 0, len(glyphs) - 1, 0)

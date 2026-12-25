@@ -1197,6 +1197,13 @@ site grass  main 2063460 52a83f48 @page:x8 b9409108  # mov w8, #31.25     -> ldr
 # has nothing to prepare: the answer becomes 0. "Busy" and "all 32 requests taken" stay negative.
 set bitmap_font TOTK_BITMAP_FONT_GUARD 1
 site bitmap_font main cf55e4 12800014 52800014   # mov w20, #-1 -> mov w20, #0
+# Black text makes coloured pictures black: the game tints a font's pixels with its text box's black and white colours
+# and with each letter's own. A font whose sheet format has bit 4 (tools/bitmap_font.py OWN_COLOUR) gets neither. The
+# first tint is a flag of the sheet, set where it is made (x22 the font's TGLP, +0xa the format).
+site bitmap_font main 10c08a4 52800026 794016c6 530410c6 520000c6   # mov w6, #1 -> ldrh w6, [x22, #0xa]; ubfx w6, w6, #4, #1; eor w6, w6, #1
+# The second is stored with each letter: white, with the alpha kept (x19 the letter, +0x1c the format; x9 is free).
+site bitmap_font main 10b76c4 b9400288 b9400288 79403a69 13041129 2a492108   # ldr w8, [x20]; ldrh w9, [x19, #0x1c]; sbfx w9, w9, #4, #1; orr w8, w8, w9, lsr #8
+site bitmap_font main 10b76cc b9400688 b9400688 79403a69 13041129 2a492108   # ldr w8, [x20, #4], then the same
 
 # Optional reference with an invalid value (#1005). main+0x1bd0138 reads an optional reference at object +0x6b0 (null or
 # a holder whose first word is the target, bit 0 a tag) and checks it only for null: ldr x8, [x19, #0x6b0]; cbz x8;

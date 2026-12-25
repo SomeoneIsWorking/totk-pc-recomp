@@ -183,10 +183,11 @@ def dpad_key(*lit, advance=640):   # a cross with an arrow cut into each directi
 
 # ---- Xbox prompts (--prompts xbox, xbox360 and their -label forms): the pictures of port-assets' gamepad sets
 # (tools/port-assets, a submodule), drawn into a bitmap font that takes the button font's place. A bitmap font has colour
-# of its own, and the game multiplies it with the text's, so the prompts fade with the text.
+# of its own, and the game multiplies it with the text's, so the prompts fade with the text. COLOURED fonts take only its alpha.
 ART = Path(__file__).resolve().parent / 'port-assets' / 'sets'
 XBOX_SETS = {'xbox': 'gamepad-flat', 'xbox360': 'gamepad-xbox360'}
 SET_EM = {'gamepad-flat': 720, 'gamepad-xbox360': 640}   # the height of a set's 72-unit box, in the font's units
+COLOURED = ('xbox360',)   # the styles the text's colour must not tint; the others follow it as the game's own prompts do
 FONT_SIZE = 75   # External_00.bfcpx: the size the game draws the button font at
 BUTTON_MIDDLE = 302.5   # of every button above the base line, in the font's units
 FACE_BY_POSITION = {'a': 'b', 'b': 'a', 'x': 'y', 'y': 'x'}
@@ -255,7 +256,7 @@ def xbox_font(otf, style, by_position, offset):
         glyphs.append((left, advance, cell))
     # The game takes a line's place from the outline font's Windows metrics (1.4.3 main 0xc65800).
     line, below_line = round(font['OS/2'].usWinAscent * scale), round(font['OS/2'].usWinDescent * scale)
-    return bitmap_font.bffnt(glyphs, codes, FONT_SIZE, line + below_line, line, above + offset)
+    return bitmap_font.bffnt(glyphs, codes, FONT_SIZE, line + below_line, line, above + offset, own_colour=style in COLOURED)
 
 
 # ---- PlayStation prompts (--prompts playstation, playstation-xbox): the shapes on a PlayStation pad, in the same
