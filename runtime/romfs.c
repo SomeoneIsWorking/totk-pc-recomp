@@ -1,14 +1,14 @@
 // Adapted from MacNativeGames games/totk/runtime/romfs.c @ b75be8cf (MIT, Copyright (c) 2026 MacNativeGames
 // contributors).
-// Read-only game RomFS backed by the player's extracted image.
+// Read-only game RomFS on the player's game files (romfs_image.h).
 //
-// Input: <romfs>/romfs.bin (rt_config()->romfs), whose six IVFC levels and SHA-256 tools/extract.py verified, and
+// Input: the image of <romfs> (rt_config()->romfs), whose SHA-256 the setup verified, and
 // romfs-index.bin next to totk.exe (TOTK_ROMFS_INDEX overrides), which tools/romfs_index.py wrote together with
 // romfs_config.h. fs_init checks the index's SHA-256 and layout and the image size. The full 17 GB hash runs only with
 // TOTK_ROMFS_VERIFY=full; a proof file (.romfs-verified-v1 next to the index, or in TOTK_ROMFS_PROOF_DIR) keyed by
 // the file's volume, file id, size and times skips it on later starts, TOTK_ROMFS_VERIFY=force ignores the proof.
 //
-// Reads are positional (platform.h plat_file_pread), so threads read the image in parallel without a file-pointer
+// Reads are positional (romfs_image_read, platform.h plat_file_pread), so threads read the image in parallel without a file-pointer
 // lock. TOTK_ROMFS_MMAP=1 maps the image instead.
 //
 // Overlays: files listed in a directory's manifest.tsv are served in place of the originals. Each line names a RomFS
@@ -39,6 +39,7 @@
 #include "loadwin.h"
 #include "mods.h"
 #include "romfs_config.h"
+#include "romfs_image.h"
 #include "romfs_path.h"
 #include "audio_cat.h"
 #include "platform/platform.h"
@@ -63,9 +64,9 @@ typedef struct { uint64_t index, size; char *path, *name; Identity id; int prio,
 static uint8_t *index_bytes;
 static size_t index_size;
 static uint64_t file_count, strings_offset;
-static PlatFile *image;
+static char image_mark;
+#define image ((PlatFile *)&image_mark)   // the RomFS image (romfs_image.h) where a file is asked for
 static const uint8_t *image_map;
-static char image_file[2048];
 static char index_dir[2048];         // the directory of romfs-index.bin: the proof file's default place
 // The RomFS mount names, under lock: [0] is the first MountRom (the game's), which stays mounted; "" is a free slot.
 static char mount_names[ROMFS_MOUNTS][32];
@@ -97,7 +98,7 @@ static double now_s(void) { return (double)plat_now_ns() / 1e9; }
 // Bytes read at off (0 at or past the end of the file), -1 on an I/O error.
 static int64_t read_at(PlatFile *f, void *buf, uint32_t n, uint64_t off) {
     mem_thaw((uintptr_t)buf, n);   // the kernel's write would fail on a frozen page instead of faulting
-    int64_t got = plat_file_pread(f, buf, n, off);
+    int64_t got = f == image ? romfs_image_read(buf, n, off) : plat_file_pread(f, buf, n, off);
     if (got == -2)   // a read-only page in the buffer: a frozen region missed its thaw
         rt_log("RomFS: read of %u bytes into %p refused: the buffer is not writable", n, buf);
     return got < 0 ? -1 : got;
@@ -107,7 +108,7 @@ static PlatFile *open_read(const char *path) { return plat_file_open(path); }
 
 static Identity identity_of(PlatFile *f) {
     PlatFileId i;
-    need(plat_file_id(f, &i), "file information");
+    need(f == image ? romfs_image_id(&i) : plat_file_id(f, &i), "file information");
     return (Identity){(uint32_t)i.volume, 0, i.file_id, i.size, i.write_time, i.create_time};
 }
 
@@ -163,11 +164,11 @@ static void verify_image(const char *dir) {
             }
         }
     }
-    rt_log("RomFS: verifying the SHA-256 of %s (%llu bytes)", image_file, (unsigned long long)want.id.size);
+    rt_log("RomFS: verifying the SHA-256 of %s (%llu bytes)", romfs_image_file(), (unsigned long long)want.id.size);
     char hex[65];
     sha_range(image, 0, want.id.size, hex, 1);
     if (strcmp(hex, ROMFS_IMAGE_SHA256))
-        rt_fatal("RomFS image %s has SHA-256 %s, the extraction recorded %s (extract it again)", image_file, hex,
+        rt_fatal("RomFS image %s has SHA-256 %s, the extraction recorded %s (run the setup again)", romfs_image_file(), hex,
                  ROMFS_IMAGE_SHA256);
     Identity after = identity_of(image);
     need(!memcmp(&after, &want.id, sizeof after), "image changed during verification");
@@ -821,7 +822,7 @@ static int restbl_cache_key(uint64_t gi, uint8_t out[32]) {
     sha256_update(&h, rt_port_version, strlen(rt_port_version) + 1);
     if (!plat_exe_path(exe, sizeof exe) || !hash_file_id(&h, exe)) return 0;
     Identity img = identity_of(image);
-    hash_identity(&h, image_file, &img);
+    hash_identity(&h, romfs_image_file(), &img);
     Entry ge = entry(gi);
     sha256_update(&h, &ge, sizeof ge);
     uint64_t n = nshipped;
@@ -1395,7 +1396,7 @@ static int prepare_tools(char *python, size_t pcap, char *script, size_t scap, c
                         snprintf(script, scap, "%s", APPIMAGE_TOOL) < (int)scap;
     }
     free(text);
-    snprintf(path, sizeof path, "%s/romfs/romfs.bin", dir);
+    snprintf(path, sizeof path, "%s/romfs/index.json", dir);
     return ok && plat_file_exists(python) && (appimage || plat_file_exists(script)) && plat_file_exists(path);
 }
 
@@ -1652,6 +1653,27 @@ static void load_index(void) {
     rt_log("RomFS index %s: SHA-256 ok, %llu files, %zu bytes", path, (unsigned long long)file_count, index_size);
 }
 
+// Starts the setup window on this install, so the player can say where a missing game file is. 1 when it started.
+static int setup_open(void) {
+    char dir[2100], path[2400];
+    index_folder(dir, sizeof dir);
+    snprintf(path, sizeof path, "%s/build-cache/setup.txt", dir);
+    uint64_t n = 0;
+    uint8_t *raw = plat_file_read(path, &n);
+    char *text = raw ? malloc((size_t)n + 1) : NULL;
+    const char *argv[12] = {0};
+    int argc = 0;
+    if (text) {
+        memcpy(text, raw, (size_t)n);
+        text[n] = 0;
+        for (char *line = strtok(text, "\r\n"); line && argc < 11; line = strtok(NULL, "\r\n")) argv[argc++] = line;
+    }
+    int ok = argc && plat_spawn(argv, dir);
+    free(text);
+    free(raw);
+    return ok;
+}
+
 static void init_once(void *param) {
     (void)param;
 #ifdef ROMFS_MISSING
@@ -1661,20 +1683,22 @@ static void init_once(void *param) {
     lw_begin(LW_FILES);
     load_index();
     const char *dir = rt_config()->romfs;
-    need(snprintf(image_file, sizeof image_file, "%s/romfs.bin", dir) < (int)sizeof image_file, "image path");
-    image = open_read(image_file);
-    if (!image) rt_fatal("RomFS image %s missing; put romfs.bin into the romfs folder next to totk or set TOTK_ROMFS",
-                         image_file);
-    PlatFileId sz;
-    need(plat_file_id(image, &sz), "image size");
-    if (sz.size != ROMFS_IMAGE_SIZE)
+    char why[512] = "";
+    int packages;
+    if (!romfs_image_open(dir, why, sizeof why, &packages)) {
+        if (packages && setup_open()) rt_fatal("%s The setup window opens: choose the file there again.", why);
+        rt_fatal("%s", why);
+    }
+    const char *image_file = romfs_image_file();
+    uint64_t image_size = romfs_image_size();
+    if (image_size != ROMFS_IMAGE_SIZE)
         rt_fatal("RomFS image %s has %llu bytes, the index was built for %llu", image_file,
-                 (unsigned long long)sz.size, (unsigned long long)ROMFS_IMAGE_SIZE);
+                 (unsigned long long)image_size, (unsigned long long)ROMFS_IMAGE_SIZE);
     rt_log("RomFS image %s: size ok (%llu bytes)", image_file, (unsigned long long)ROMFS_IMAGE_SIZE);
     verify_image(index_dir);
     const char *mm = cfg_get("TOTK_ROMFS_MMAP");
     if (mm && strcmp(mm, "0")) {
-        const void *v = plat_file_map(image);
+        const void *v = romfs_image_map();
         if (v) {
             image_map = v;
             rt_log("RomFS: mapped read path enabled");
@@ -1713,7 +1737,7 @@ const char *romfs_entry(uint64_t i, uint64_t *offset, uint64_t *size) {
     return entry_name(e);
 }
 
-const char *romfs_image_path(void) { return image_file; }
+const char *romfs_image_path(void) { return romfs_image_file(); }
 
 size_t romfs_overlay_count(void) { return noverlay; }
 

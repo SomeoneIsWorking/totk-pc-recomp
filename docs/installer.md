@@ -17,8 +17,8 @@ setup folder can be deleted after the install and the install folder moved.
      needed for Chinese, Korean and Traditional Chinese text;
    - the game language and the install folder.
 3. Waits for the setup, one time. The window shows each step and its progress.
-4. Plays `totk.exe` from the install folder. The setup folder and the source NSP or XCI (or NSZ, XCZ) can be deleted,
-   and the install folder can be moved: code mods rebuild the game with the build kit inside it.
+4. Plays `totk.exe` from the install folder. The setup folder can be deleted. The game reads the base XCI or NSP, the update
+   and `prod.keys` where they are, so those stay (an NSZ or XCZ is unpacked into the install and can be deleted). The install folder can be moved: code mods rebuild the game with the build kit inside it.
 
 The install folder (`main.c` `portable_paths()` reads this layout; it stays portable):
 
@@ -28,7 +28,9 @@ The install folder (`main.c` `portable_paths()` reads this layout; it stays port
   nvngx_dlss.dll                 NVIDIA DLSS, downloaded by the setup's DLSS step when the player keeps it ticked
   amd_fidelityfx_*_vk.dll        AMD FSR 4 (loader and upscaler), downloaded by the setup's FSR step likewise
   totk.ini                       language; the other keys as commented defaults (totk.ini.example)
-  exefs/, romfs/                 extracted from the player's files
+  exefs/                         extracted from the player's files
+  romfs/                         index.json (the game's file list), packages.txt (the paths of the player's XCI or NSP,
+                                 update and prod.keys) and the library that reads them; romfs.bin only from an NSZ or XCZ
   shared-fonts/                  the Switch system fonts, with Chinese, Korean or Traditional Chinese text
   profile/                       saves
   mods/                          the player's mods, one folder per mod (created by the menu's "Open mods folder")
@@ -40,6 +42,15 @@ The install folder (`main.c` `portable_paths()` reads this layout; it stays port
   build-cache/                   what the rebuild built in (cheats.status, exefs.status, plugins.status), rebuild.txt,
                                  and work/: the generated C, the lift cache and the objects (about 1.6 GB, Windows)
 ```
+
+## The player's game files
+
+The setup asks where the game, the update and `prod.keys` are and writes no copy of the RomFS: `tools/package_image.py`
+writes their paths to `romfs/packages.txt` and checks the image through the same reader the game uses
+(`runtime/third_party/switch-package-reader`). At start `runtime/romfs_image.c` opens them; a read goes to the player's file,
+is decrypted and, where the update changes the file, patched. When one of them has moved, the game stops with a message that
+names the file and starts the setup window (`build-cache/setup.txt`), where the player chooses it again. No key is copied or
+logged.
 
 ## Updating the port
 

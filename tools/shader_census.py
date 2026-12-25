@@ -33,6 +33,9 @@ from pathlib import Path
 
 import lz4.block
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import package_image  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 XLATE = ROOT / 'build' / 'xlate' / ('totk_xlate.exe' if os.name == 'nt' else 'totk_xlate')
 SPIRV_VAL = Path(r'C:\msys64\ucrt64\bin\spirv-val.exe') if os.name == 'nt' else Path(shutil.which('spirv-val') or '/usr/bin/spirv-val')
@@ -197,7 +200,7 @@ def inventory(romfs, exefs, everything=True):
             if startup and not s['startup']:
                 s.update(source=name, origin=origin, startup=True)
 
-    with (romfs / 'romfs.bin').open('rb') as stream:
+    with package_image.open_image(romfs) as stream:
         def read(name):
             row = entries[name]
             stream.seek(row['offset'])

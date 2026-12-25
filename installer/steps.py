@@ -7,7 +7,7 @@ recomp/gen.py, tools/build_game.py, tools/make_romfs_patches.py and tools/prepar
 <temp>/logs/<step>-<tool>.log and is read for progress. No Win32 call here: the host check is a small C program built
 with the bundled clang (hostcheck.c).
 
-Install folder: exefs/, romfs/ (romfs.bin, index.json), profile/, shared-fonts/ (Chinese and Korean text), totk.exe
+Install folder: exefs/, romfs/ (packages.txt, index.json; romfs.bin for a compressed game), profile/, shared-fonts/ (Chinese and Korean text), totk.exe
 and its DLLs, nvngx_dlss.dll (with --dlss), amd_fidelityfx_loader_vk.dll and amd_fidelityfx_upscaler_vk.dll (with
 --fsr), romfs-index.bin, romfs-patches/, romfs-patches-xbox/,
 romfs-patches-xbox-label/, romfs-patches-pc/, romfs-patches-<w>x<h>/ and romfs-patches-<style>-<w>x<h>/ (for the
@@ -55,6 +55,7 @@ from .runner import InstallError, Step
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
 import extract  # noqa: E402
 import ncz  # noqa: E402
+import package_image  # noqa: E402
 import shader_list  # noqa: E402
 from extract_exefs import (common_tickets, container_entries, load_keys, nca_ctr_key, nca_inventory,  # noqa: E402
                            program_nca)
@@ -338,6 +339,26 @@ def game_file(ctx, name):
     """The file the extraction reads for the base or the update: the NSP that Check.unpack made from an NSZ or XCZ,
     else the chosen file itself."""
     return getattr(ctx, 'unpacked', {}).get(name) or Path(getattr(ctx.options, name))
+
+
+def chosen_packages(ctx):
+    """The packages the game can read in place, by their names in romfs/packages.txt: the chosen files, when all three
+    are there and neither is an NSZ or XCZ. None otherwise."""
+    given = {name: getattr(ctx.options, option, None)
+             for name, option in (('game', 'base'), ('update', 'update'), ('keys', 'keys'))}
+    if not all(p and Path(p).is_file() for p in given.values()):
+        return None
+    try:
+        if any(ncz.compressed(Path(given[n])) is not None for n in ('game', 'update')):
+            return None
+    except ValueError:
+        return None
+    return {name: Path(p).resolve() for name, p in given.items()}
+
+
+def package_stamps(paths):
+    """[size, mtime] of the game's package and its update, which tell a changed file."""
+    return {n: [os.stat(paths[n]).st_size, os.stat(paths[n]).st_mtime_ns] for n in ('game', 'update')}
 
 
 def game_version(ctx):
@@ -798,10 +819,11 @@ class Check(Step):
         dest_need = temp_need = 0
         if ctx.will_run('extract'):
             # the update is identified after this estimate: the larger RomFS of the supported ones
-            dest_need += max(extract.load_expected()[v]['romfs']['size'] for v in SUPPORTED) + ncas
-            romfs = ctx.dest / 'romfs' / 'romfs.bin'
-            if romfs.is_file():   # a resumed extraction replaces it
-                dest_need -= romfs.stat().st_size
+            if not chosen_packages(ctx):
+                dest_need += max(extract.load_expected()[v]['romfs']['size'] for v in SUPPORTED) + ncas
+                romfs = ctx.dest / 'romfs' / 'romfs.bin'
+                if romfs.is_file():   # a resumed extraction replaces it
+                    dest_need -= romfs.stat().st_size
         if ctx.will_run('fonts'):
             dest_need += FONTS_NEED
         if ctx.will_run('kit') and layouts.uses_kit(ctx.layout):
@@ -1085,13 +1107,34 @@ class Extract(Step):
         romfs = ctx.dest / 'romfs'
         if extract.exefs_problems(ctx.dest / 'exefs', expected) or not extract.romfs_verified(romfs, expected):
             return False
-        st = (romfs / 'romfs.bin').stat()
-        return st.st_size == record.get('romfs_size') and st.st_mtime_ns == record.get('romfs_mtime_ns')
+        chosen, used = chosen_packages(ctx), package_image.packages(romfs)
+        if used is None:
+            if chosen:   # an extracted copy from an older setup: the packages are at hand, so read them in place
+                return False
+            st = (romfs / 'romfs.bin').stat()
+            return st.st_size == record.get('romfs_size') and st.st_mtime_ns == record.get('romfs_mtime_ns')
+        if chosen and any(str(chosen[n]) != used[n] for n in used):   # the player moved a file
+            return False
+        try:
+            return package_stamps(used) == record.get('packages') and Path(used['keys']).is_file()
+        except OSError:
+            return False
 
     def verify(self, ctx, record):
-        image = ctx.dest / 'romfs' / 'romfs.bin'
-        rep = ctx.reporter
-        digest = file_sha256(image, lambda d, t: rep.progress('check', 'verify_romfs', d, t, 'bytes'))
+        romfs, rep = ctx.dest / 'romfs', ctx.reporter
+
+        def progress(done, total):
+            rep.progress('check', 'verify_romfs', done, total, 'bytes')
+
+        used = package_image.packages(romfs)
+        if used is None:
+            digest = file_sha256(romfs / 'romfs.bin', progress)
+        else:
+            try:
+                with package_image.PackageImage(romfs / package_image.LIBRARY, used) as image:
+                    digest = package_image.image_sha256(image, progress)
+            except (OSError, package_image.PackageError):
+                return False
         return digest == expected_update(ctx)['romfs']['sha256']
 
     def run(self, ctx):
@@ -1133,10 +1176,12 @@ class Extract(Step):
         if extract.sha256(dest / 'exefs' / 'main.npdm') != expected['exefs_sha256']['main.npdm']:
             rep.warning('warn.npdm_differs', version=game_version(ctx))
 
-        romfs = dest / 'romfs'
+        romfs, chosen = dest / 'romfs', chosen_packages(ctx)
         if self.id in ctx.forced:
             remove(romfs)   # the full hash failed: index.json still claims the extraction's hash
-        if not extract.romfs_verified(romfs, expected):
+        if chosen:
+            self.adopt(ctx, chosen, romfs)
+        elif not extract.romfs_verified(romfs, expected) or package_image.packages(romfs) is not None:
             self.merge(ctx, base, update, keys, romfs, expected)
         report = json.loads((romfs / 'index.json').read_text())
         if report['romfs_size'] != expected['romfs']['size'] or report['romfs_sha256'] != expected['romfs']['sha256']:
@@ -1144,8 +1189,29 @@ class Extract(Step):
                                sha256=report['romfs_sha256'][:16])
         (dest / 'profile').mkdir(exist_ok=True)
         remove(ctx.temp / 'unpacked')   # the NSPs unpacked from an NSZ or XCZ (Check.unpack)
+        if chosen:
+            remove(romfs / 'romfs.bin')   # an older setup's copy: every byte of the packages' image was just checked
+            return {'packages': package_stamps(chosen)}
         st = (romfs / 'romfs.bin').stat()
         return {'romfs_size': st.st_size, 'romfs_mtime_ns': st.st_mtime_ns}
+
+    @staticmethod
+    def adopt(ctx, chosen, romfs):
+        """Let the game read the player's packages in place. Files of the size and date checked before (the player moved
+        them) are not hashed again."""
+        layout, rep = ctx.layout, ctx.reporter
+        romfs.mkdir(parents=True, exist_ok=True)
+        try:
+            library = package_image.build_library(layout.clang, layout.runtime, romfs, layout.sysroot)
+            known = (ctx.record('extract') or {}).get('packages')
+            if known == package_stamps(chosen) and extract.romfs_verified(romfs, expected_update(ctx)):
+                with package_image.PackageImage(library, chosen):   # opens with these keys
+                    package_image.write_packages(romfs, chosen)
+                return
+            package_image.adopt(romfs, library, chosen,
+                                lambda done, total: rep.progress('extract', 'index', done, total, 'bytes'))
+        except (OSError, package_image.PackageError) as e:
+            raise InstallError('extract.packages_failed', detail=str(e)) from None
 
     def merge(self, ctx, base, update, keys, romfs, expected):
         dest, logs = ctx.dest, ctx.temp / 'logs'
@@ -2001,7 +2067,7 @@ class Cleanup(Step):
         for name in ('check', 'unpacked', 'shader_list.tsv', 'shared-fonts'):   # gen/ and build/ stay for the next rebuild
             remove(ctx.temp / name)
         romfs_problem(dest / 'romfs', expected_update(ctx))
-        write_rebuild_command(ctx)
+        write_commands(ctx)
         return {}
 
 
@@ -2037,23 +2103,26 @@ def rebuild_command(ctx):
     return [str(python), '-c', REBUILD_BOOT, root, '--root', root, '--rebuild', dest]
 
 
-def write_rebuild_command(ctx):
-    """build-cache/rebuild.txt in the install folder: rebuild_command, one argument per line, for totk.exe."""
+def write_commands(ctx):
+    """build-cache/rebuild.txt and setup.txt in the install folder, one argument per line, for totk.exe: rebuild_command,
+    and the same with --dest for --rebuild, which opens the setup window's form on this install (a game file moved)."""
     cache = ctx.dest / 'build-cache'
     cache.mkdir(exist_ok=True)
-    tmp = cache / 'rebuild.txt.tmp'
-    tmp.write_text('\n'.join(rebuild_command(ctx)) + '\n', encoding='utf-8', newline='\n')
-    os.replace(tmp, cache / 'rebuild.txt')
+    rebuild = rebuild_command(ctx)
+    for name, command in (('rebuild.txt', rebuild), ('setup.txt', [*rebuild[:-2], '--dest', rebuild[-1]])):
+        tmp = cache / (name + '.tmp')
+        tmp.write_text('\n'.join(command) + '\n', encoding='utf-8', newline='\n')
+        os.replace(tmp, cache / name)
 
 
 def romfs_problem(romfs, expected):
-    """Raise cleanup.romfs_unreadable unless romfs/ still holds the verified image. The game opens romfs.bin at start;
+    """Raise cleanup.romfs_unreadable unless romfs/ still gives the verified image. The game opens it at start;
     an install whose romfs/ went empty and unreadable after the extraction verified it (a folder Windows was still
     deleting, #107) reported success and the game stopped at its first file read."""
     try:
-        ok = extract.romfs_verified(romfs, expected) and (romfs / 'romfs.bin').stat().st_size == expected['romfs']['size']
+        ok = extract.romfs_verified(romfs, expected) and package_image.image_size(romfs) == expected['romfs']['size']
         if ok:
-            with open(romfs / 'romfs.bin', 'rb') as f:
+            with package_image.open_image(romfs) as f:
                 f.read(1)
     except (OSError, ValueError):
         ok = False

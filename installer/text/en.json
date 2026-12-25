@@ -97,6 +97,7 @@
 
  "extract.exefs_mismatch": "The extracted game code does not match version {version} ({modules}).",
  "extract.romfs_merge_failed": "Applying the update to the game data failed: {detail}. Details: {log}",
+ "extract.packages_failed": "The game files cannot be read: {detail}",
  "extract.romfs_mismatch": "The extracted game data does not match version {version} (size {size}, checksum {sha256}...).",
  "fonts.failed": "Extracting the shared fonts failed (exit code {code}): {detail}. Details: {log}",
  "fonts.incomplete": "The shared font extraction did not write every file ({files}).",

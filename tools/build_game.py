@@ -212,7 +212,11 @@ DEFAULT_DEPS = ROOT / 'toolchain' / 'deps-mingw'
 # page. plugin_init.c reads the install's own plugin records from patches.h (RT_PLUGINS, RT_PLUGIN_WRITES): a mod plugin
 # the rebuild built in. A library source that includes one of PER_VERSION_HEADERS stops the library build
 # (library_sources).
-INSTALL_SIDE = {'romfs.c', 'patches.c', 'ov_zstd.c', 'mouse_direct.c', 'ov_ability.c', 'plugin_init.c', 'freecam.c'}
+# romfs_image.c and the package reader ship as sources because the setup compiles the reader for its own tools too
+# (tools/package_image.py). Paths below runtime/.
+PACKAGE_READER = 'third_party/switch-package-reader/src'
+INSTALL_SIDE = {'romfs.c', 'patches.c', 'ov_zstd.c', 'mouse_direct.c', 'ov_ability.c', 'plugin_init.c', 'freecam.c',
+                'romfs_image.c', f'{PACKAGE_READER}/switch_package.c', f'{PACKAGE_READER}/switch_aes.c'}
 PER_VERSION_HEADERS = ('"patches.h"', '"romfs_config.h"')
 LIB_NAME = 'libtotkrt.a'
 AR = UCRT / 'llvm-ar.exe' if WIN else on_path('llvm-ar')
@@ -380,17 +384,21 @@ def other_os(name):
 def runtime_sources(skip=()):
     """Every runtime/*.c, *.cpp, platform/*.c, *.rc, the in-game menu (ui/*.cpp) and Dear ImGui of this OS except the
     names in skip, so a task adds a file without editing this script."""
-    pats = ('*.c', '*.cpp', 'platform/*.c', '*.rc', 'ui/*.cpp', 'third_party/imgui/*.cpp',
+    pats = ('*.c', f'{PACKAGE_READER}/*.c', '*.cpp', 'platform/*.c', '*.rc', 'ui/*.cpp', 'third_party/imgui/*.cpp',
             'third_party/imgui/backends/*.cpp', 'third_party/FidelityFX/sdk/src/shared/*.cpp', 'third_party/FidelityFX/sdk/src/backends/vk/*.cpp',
             'third_party/FidelityFX/sdk/src/components/*/*.cpp')
     return sorted(p for pat in pats for p in RUNTIME.glob(pat) if p.name not in skip and not other_os(p.name))
+
+
+def install_side(path):
+    return path.is_relative_to(RUNTIME) and path.relative_to(RUNTIME).as_posix() in INSTALL_SIDE
 
 
 def library_sources(sources):
     """The runtime sources of libtotkrt.a: all but INSTALL_SIDE. The library is built once per release from one game
     version's generated headers, so a source that includes a per-version header there bakes that version's addresses
     into every install: a host function on the 1.2.1 patch page lies inside 1.4.3's sdk and the game stops at start."""
-    lib = [p for p in sources if p.name not in INSTALL_SIDE]
+    lib = [p for p in sources if not install_side(p)]
     baked = [p.name for p in lib if p.suffix in ('.c', '.cpp')
              and any(h in p.read_text(encoding='utf-8', errors='replace') for h in PER_VERSION_HEADERS)]
     if baked:
@@ -408,7 +416,7 @@ def install_stamp(out, runtime_lib):
     link depend on this file, which is rewritten only when the hash changes, so new contents rebuild them whatever the
     file dates are."""
     files = sorted((p for p in RUNTIME.rglob('*') if p.is_file() and
-                    (p.suffix in ('.h', '.inc') or (p.parent == RUNTIME and p.name in INSTALL_SIDE))),
+                    (p.suffix in ('.h', '.inc') or install_side(p))),
                    key=lambda p: p.relative_to(RUNTIME).as_posix())
     h = hashlib.sha256()
     for p in files:
@@ -569,7 +577,7 @@ def ninja_file(gen, out, mods, pool_depth, skip=(), prebuilt=(), runtime_lib=Non
     if make_lib:
         sources = library_sources(sources)
     elif runtime_lib:
-        sources = [p for p in sources if p.name in INSTALL_SIDE] + [out / 'modules.c']
+        sources = [p for p in sources if install_side(p)] + [out / 'modules.c']
     else:
         sources += [out / 'modules.c']
     for src in sources:
@@ -1090,7 +1098,7 @@ def main():
     ap.add_argument('--exefs', type=Path,
                     help="totk.exe's default ExeFS directory (default <work dir>/extracted/<version>/exefs, the work "
                          "dir being the [work] dir of config.local.toml, else build)")
-    ap.add_argument('--romfs', type=Path, help="totk.exe's default RomFS directory with romfs.bin and index.json "
+    ap.add_argument('--romfs', type=Path, help="totk.exe's default RomFS directory with index.json and the image "
                                                '(default <work dir>/extracted/<version>/romfs)')
     ap.add_argument('--no-romfs', action='store_true',
                     help='build even when the RomFS directory has no index.json (the exe then stops at start)')

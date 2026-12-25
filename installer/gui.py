@@ -8,6 +8,8 @@ display's DPI (installer/dpi.py): fonts and paddings grow with the scale, so Win
 
     --selftest [--shots DIR]   build every screen in every language and close by itself (PNG per screen with --shots)
     --lang en|ru|pt-BR|zh-Hans|de|fr|es|it|nl|ja|ko window language (default: the Windows display language)
+    --dest DIR                 open the form on the install folder DIR (totk.exe starts this when a game file is gone,
+                               build-cache/setup.txt)
     --rebuild DIR              rebuild the install folder DIR for its mods (totk.exe starts this, build-cache/rebuild.txt):
                                the run starts at once with that folder, and the game starts again when it succeeds
 """
@@ -43,6 +45,9 @@ from .guilogic import (DONE, FAILED, PENDING, RUNNING, SKIPPED, UI_LANGUAGE_LABE
                        Process, amount, default_game_language, describe_event, fsr_default, parse_line,
                        windows_ui_language)
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
+import package_image  # noqa: E402
+
 POLL_MS = 100
 GLYPH = {PENDING: '\u25cb', RUNNING: '\u25b6', DONE: '\u2714', SKIPPED: '\u2013', FAILED: '\u2716'}
 COLOR = {PENDING: '#808080', RUNNING: '#1a5fb4', DONE: '#26a269', SKIPPED: '#808080', FAILED: '#c01c28'}
@@ -55,6 +60,19 @@ WRAP = dpi.px(620)    # wrap width of the long labels
 RECENT_WAIT = 1.5   # seconds the window waits for the recorded paths
 # Sun Valley, the Windows 11 look for ttk (sv-ttk 2.6.1, MIT, unmodified; THIRD_PARTY_NOTICES.md)
 SUN_VALLEY = Path(__file__).resolve().parent / 'vendor' / 'sv_ttk' / 'sv.tcl'
+
+
+def installed_sources(dest):
+    """The install folder dest and those of its game files that are still where the last setup found them; {} without
+    dest. A file that is gone stays an empty field for the player to fill."""
+    if not dest:
+        return {}
+    try:
+        used = package_image.packages(dest / 'romfs') or {}
+    except (OSError, ValueError):
+        used = {}
+    names = {'game': 'base', 'update': 'update', 'keys': 'keys'}
+    return {'dest': str(dest)} | {names[n]: p if Path(p).is_file() else '' for n, p in used.items()}
 
 
 def load_recent(wait=RECENT_WAIT):
@@ -184,7 +202,7 @@ class ScrollArea(ttk.Frame):
 
 
 class App:
-    def __init__(self, root, ui_lang, layout, run_args=None, rebuild=None):
+    def __init__(self, root, ui_lang, layout, run_args=None, rebuild=None, dest=None):
         self.root, self.layout = root, layout
         self.rebuild = rebuild           # the install folder of --rebuild, or None
         self.cat = Catalog(ui_lang)
@@ -262,7 +280,7 @@ class App:
             # recorded sources fill only empty fields; dest goes last, its trace runs refresh_form (update hint and
             # recorded language). In update mode filled files are harmless: Extract.current hashes one only when its
             # size or mtime differ from the recorded ones.
-            last = load_recent()
+            last = load_recent() | installed_sources(dest)
             self.recorded = {n: last[n] for n in ('base', 'update') if n in last and not self.vars[n].get().strip()}
             for name in ('base', 'update', 'keys', 'firmware', 'dest'):
                 if name in last and not self.vars[name].get().strip():
@@ -936,6 +954,7 @@ def main(argv=None):
     ap.add_argument('--lang', choices=UI_LANGUAGES)
     ap.add_argument('--root', type=Path)
     ap.add_argument('--rebuild', type=Path)
+    ap.add_argument('--dest', type=Path)
     args = ap.parse_args(argv)
     layout = layouts.find(args.root)
     if args.selftest:
@@ -944,7 +963,8 @@ def main(argv=None):
     root = tk.Tk()
     # resolved now: the game starts the build kit's rebuild with the install folder as '.' and the working folder
     rebuild = args.rebuild.resolve() if args.rebuild else None
-    App(root, args.lang or windows_ui_language(), layout, rebuild=rebuild)
+    App(root, args.lang or windows_ui_language(), layout, rebuild=rebuild,
+        dest=args.dest.resolve() if args.dest else None)
     root.mainloop()
     return 0
 

@@ -36,6 +36,9 @@ from extract_exefs import (common_tickets, container_entries, load_keys, nca_inv
 from extract_romfs import index_romfs  # noqa: E402
 from extract_update_romfs import copy_range, hactool_prod_keys  # noqa: E402
 
+sys.path.insert(0, str(ROOT / 'tools'))
+from package_image import PACKAGES  # noqa: E402
+
 DATA = ROOT / 'tools' / 'data'
 EXEFS_CODE = ('main', 'sdk', 'subsdk0', 'rtld')
 LONG_HEX = re.compile(r'[0-9A-Fa-f]{32,}')
@@ -143,7 +146,7 @@ def report_npdm(exefs, expected):
 
 def romfs_verified(romfs, expected):
     index = romfs / 'index.json'
-    if not index.is_file() or not (romfs / 'romfs.bin').is_file():
+    if not index.is_file() or not ((romfs / PACKAGES).is_file() or (romfs / 'romfs.bin').is_file()):
         return False
     try:
         report = json.loads(index.read_text())

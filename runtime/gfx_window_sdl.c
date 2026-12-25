@@ -30,6 +30,7 @@
 int swkbd_sdl_event(const SDL_Event *e);   // swkbd_sdl.c: the text entry window's events
 
 static SDL_Window *g_win;
+static int g_background;                   // TOTK_BACKGROUND_WINDOW: never mapped
 static uint32_t g_ev_base;               // SDL_RegisterEvents: the user events below
 enum { EV_RUN, EV_SETTINGS, EV_CLOSE, EV_COUNT };
 static PlatEvent g_video_ready;          // manual-reset: SDL video is up (or failed)
@@ -258,7 +259,10 @@ static void open_window(void *arg) {
     (void)arg;
     int w, h;
     gfx_cfg_window_size(&w, &h);
-    g_win = SDL_CreateWindow("TotK Recomp", w, h, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    // TOTK_BACKGROUND_WINDOW=1 (test runs): the window is never mapped, the game presents to it all the same
+    g_background = cfg_get("TOTK_BACKGROUND_WINDOW") && atoi(cfg_get("TOTK_BACKGROUND_WINDOW"));
+    g_win = SDL_CreateWindow("TotK Recomp", w, h, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                                                  (g_background ? SDL_WINDOW_HIDDEN : 0));
     if (!g_win) {
         rt_log("gfx: SDL_CreateWindow failed (%s)", SDL_GetError());
         return;
@@ -267,8 +271,7 @@ static void open_window(void *arg) {
     density_update();
     note_applied();
     refresh_rate_update();
-    if (cfg_get("TOTK_BACKGROUND_WINDOW")) rt_log("gfx: TOTK_BACKGROUND_WINDOW has no effect with SDL windows");
-    if (gfx_cfg_fullscreen()) SDL_SetWindowFullscreen(g_win, true);
+    if (gfx_cfg_fullscreen() && !g_background) SDL_SetWindowFullscreen(g_win, true);
     SDL_SyncWindow(g_win);
     input_sdl_window(g_win);
     open_ok = 1;
@@ -301,7 +304,9 @@ void wsys_client_size(int *w, int *h) {
     if (g_win) SDL_GetWindowSizeInPixels(g_win, w, h);
 }
 
-int wsys_minimized(void) { return g_win && (SDL_GetWindowFlags(g_win) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)); }
+int wsys_minimized(void) {
+    return g_win && !g_background && (SDL_GetWindowFlags(g_win) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN));
+}
 
 static void resize_window(void *arg) {
     const int *wh = arg;

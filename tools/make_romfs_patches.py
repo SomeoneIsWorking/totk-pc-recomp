@@ -86,8 +86,12 @@ import os
 import re
 import shutil
 import struct
+import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import package_image  # noqa: E402
 
 root = Path(__file__).resolve().parents[1]
 ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -451,7 +455,7 @@ if args.prompts:
     spec.loader.exec_module(icons)
     assert icons.TEXT_ARCHIVE in FONTS, f'no {icons.TEXT_ARCHIVE} in the RomFS'
 
-with (args.romfs / 'romfs.bin').open('rb') as image:
+with package_image.open_image(args.romfs) as image:
     def read(path):
         f = files[path]
         image.seek(f['offset'])

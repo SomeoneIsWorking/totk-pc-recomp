@@ -4,7 +4,7 @@ Adapted from MacNativeGames games/totk/scripts/prepare_romfs_backend.py @ b75be8
 MacNativeGames contributors).
 
 Input: <romfs>/index.json ({status, romfs_size, romfs_sha256, files: [{path, offset, size}]}) as tools/extract.py
-writes it, and <romfs>/romfs.bin, whose size must match. Output, both in the build directory (never in the repo):
+writes it, and the image (tools/package_image.py), whose size must match. Output, both in the build directory (never in the repo):
 
     romfs-index.bin   TOTKRFS1 layout: header <8sQQ (magic, count, strings offset), count 24-byte rows <QQII (offset,
                       size, name offset, name length including the NUL), then the NUL-terminated names; rows sorted by
@@ -26,6 +26,7 @@ import time
 from pathlib import Path
 
 from check_content import GENERATED_MARKER
+from package_image import PackageError, image_size
 
 MAGIC = b'TOTKRFS1'
 HEADER = struct.Struct('<8sQQ')
@@ -67,9 +68,12 @@ def write(romfs, out):
     manifest = json.loads((romfs / 'index.json').read_text(encoding='utf-8'))
     if manifest.get('status') != 'pass':
         sys.exit(f'romfs_index: {romfs / "index.json"} does not record a verified extraction')
-    image = romfs / 'romfs.bin'
-    if not image.is_file() or image.stat().st_size != manifest['romfs_size']:
-        sys.exit(f'romfs_index: {image} is missing or its size differs from index.json')
+    try:
+        size = image_size(romfs)
+    except (OSError, PackageError) as e:
+        sys.exit(f'romfs_index: the image of {romfs} cannot be read: {e}')
+    if size != manifest['romfs_size']:
+        sys.exit(f'romfs_index: the image of {romfs} has another size than index.json says')
     index = build_index(manifest)
     count = len(manifest['files'])
     write_if_changed(out / 'romfs-index.bin', index)
@@ -99,7 +103,7 @@ def write_placeholder(out):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--romfs', type=Path, required=True, help='directory with romfs.bin and index.json')
+    ap.add_argument('--romfs', type=Path, required=True, help='directory with index.json and the image')
     ap.add_argument('--out', type=Path, required=True, help='build directory')
     args = ap.parse_args()
     count, size, dt = write(args.romfs.resolve(), args.out.resolve())
